@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.9.1](https://github.com/groundsgg/plugin-scene-editor/compare/v0.9.0...v0.9.1) (2026-11-28)
+
+
+### Bug Fixes
+
+* address editors directly in scene feedback ([#52](https://github.com/groundsgg/plugin-scene-editor/issues/52)) ([3752f8c](https://github.com/groundsgg/plugin-scene-editor/commit/3752f8c408a7f4e5a8a5b8367d8b6051972c1dfb))
+
 ## [0.9.0](https://github.com/groundsgg/plugin-scene-editor/compare/v0.8.0...v0.9.0) (2026-11-01)
 
 
