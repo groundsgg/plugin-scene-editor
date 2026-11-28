@@ -17,7 +17,7 @@ class AdventureSceneFeedbackTest {
         AdventureSceneFeedback().send(sender, SceneMessage.SAVED)
 
         assertEquals(
-            "[Grounds] General | Scene saved locally to scene.json.",
+            "[Grounds] General | You have saved your scene locally in scene.json.",
             sentPlainText(sender),
         )
     }
@@ -33,7 +33,10 @@ class AdventureSceneFeedbackTest {
                 "reason" to "I/O failure",
             )
 
-        assertEquals("[Grounds] General | Scene save failed: I/O failure.", sentPlainText(sender))
+        assertEquals(
+            "[Grounds] General | You could not save your scene: I/O failure.",
+            sentPlainText(sender),
+        )
     }
 
     private fun sentPlainText(sender: CommandSender): String {

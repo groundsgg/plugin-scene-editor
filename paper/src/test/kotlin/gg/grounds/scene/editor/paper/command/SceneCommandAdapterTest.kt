@@ -68,7 +68,7 @@ class SceneCommandAdapterTest {
     }
 
     @Test
-    fun `catalog status is available to console but every other route requires a player`() {
+    fun `catalog status is available to console but every other route You need to be in the game`() {
         val fixture = fixture()
         val console = mock(CommandSender::class.java)
         `when`(console.hasPermission("grounds.scene.catalogs.status")).thenReturn(true)
@@ -78,7 +78,7 @@ class SceneCommandAdapterTest {
         fixture.command.execute(console, "info")
 
         assertTrue(fixture.feedback.infos.single().contains("Asset catalog"))
-        assertTrue(fixture.feedback.errors.single().contains("requires a player"))
+        assertTrue(fixture.feedback.errors.single().contains("You need to be in the game"))
     }
 
     @Test
@@ -119,7 +119,7 @@ class SceneCommandAdapterTest {
     fun `lazy bootstrap distinguishes absent loaded invalid and rejected sources`() {
         val absent = fixture()
         absent.command.execute(absent.player, "info")
-        assertTrue(absent.feedback.infos.any { it.contains("No scene.json exists") })
+        assertTrue(absent.feedback.infos.any { it.contains("You have no scene.json yet") })
         assertNull(absent.sessions.session(absent.worldId))
 
         val loaded = fixture()
@@ -137,7 +137,7 @@ class SceneCommandAdapterTest {
         val rejected = fixture()
         Files.createDirectory(rejected.root.resolve("scene.json"))
         rejected.command.execute(rejected.player, "info")
-        assertTrue(rejected.feedback.errors.any { it.contains("could not be safely read") })
+        assertTrue(rejected.feedback.errors.any { it.contains("cannot safely open") })
     }
 
     @Test
@@ -171,7 +171,7 @@ class SceneCommandAdapterTest {
         fixture.sessions.save(fixture.worldId, WorldSceneRepository(fixture.root))
         fixture.command.execute(fixture.player, "prop", "marker", "position", "set", "4", "5", "6")
         fixture.command.execute(fixture.player, "recovery", "discard-and-reload", "yes")
-        assertTrue(fixture.feedback.errors.any { it.contains("Literal confirmation") })
+        assertTrue(fixture.feedback.errors.any { it.contains("Confirm your choice in chat") })
         assertEquals(
             Vec3(4.0, 5.0, 6.0),
             (fixture.document().elements.single() as Prop).transform.position,
@@ -195,7 +195,7 @@ class SceneCommandAdapterTest {
         assertTrue(fixture.feedback.errors.count { it.contains("finite") } >= 2)
 
         fixture.command.execute(fixture.player, "recovery", "discard-and-reload", "confirm")
-        assertTrue(fixture.feedback.infos.any { it.contains("Discarded scene") })
+        assertTrue(fixture.feedback.infos.any { it.contains("You have discarded scene") })
         assertFalse(fixture.sessions.hasUnsavedChanges(fixture.worldId))
     }
 
@@ -399,7 +399,7 @@ class SceneCommandAdapterTest {
             Vec3(9.0, 8.0, 7.0),
             (fixture.document().elements.single() as Prop).transform.position,
         )
-        assertTrue(fixture.feedback.errors.any { it.contains("changed while reloading") })
+        assertTrue(fixture.feedback.errors.any { it.contains("changed during reload") })
 
         val online = AtomicBoolean(true)
         val player = mock(Player::class.java)
@@ -409,7 +409,9 @@ class SceneCommandAdapterTest {
         save.execute(player, "save")
         online.set(false)
         deferred.runAll()
-        assertFalse(fixture.feedback.infos.any { it == "Scene saved locally to scene.json." })
+        assertFalse(
+            fixture.feedback.infos.any { it == "You have saved your scene locally in scene.json." }
+        )
     }
 
     @Test
@@ -427,7 +429,7 @@ class SceneCommandAdapterTest {
         assertTrue(
             fixture.sessions.prepareReload(fixture.worldId) is ReloadPreparationResult.Prepared
         )
-        assertFalse(fixture.feedback.infos.any { it == "Scene reloaded from disk." })
+        assertFalse(fixture.feedback.infos.any { it == "You have reloaded your scene from disk." })
     }
 
     @Test
@@ -438,7 +440,11 @@ class SceneCommandAdapterTest {
         val command = adapter(fixture, FailingScheduler)
 
         command.execute(player, "save")
-        assertTrue(fixture.feedback.errors.any { it.contains("Scene save failed: test failure") })
+        assertTrue(
+            fixture.feedback.errors.any {
+                it.contains("You could not save your scene: test failure")
+            }
+        )
         val reported = fixture.feedback.errors.size
         online.set(false)
         command.execute(player, "save")
