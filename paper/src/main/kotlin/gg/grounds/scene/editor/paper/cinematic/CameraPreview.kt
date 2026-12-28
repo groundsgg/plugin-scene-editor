@@ -143,7 +143,7 @@ internal class CameraPreview(
     privateCopy: Boolean = false,
     val editable: Boolean = true,
 ) : AutoCloseable {
-    private val cues = CuePlayer(player, plan, packed, filter, mix)
+    private val cues = CuePlayer(player, plan, packed, filter, mix, external = guide != null)
     private val world = player.world
     private val aim = target?.let { subject ->
         Aim { _, _ ->

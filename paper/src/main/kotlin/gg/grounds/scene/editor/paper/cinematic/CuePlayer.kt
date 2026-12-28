@@ -30,6 +30,7 @@ internal class CuePlayer(
     packed: Boolean,
     filter: String?,
     private val mix: Mix = Mix(),
+    private val external: Boolean,
 ) : AutoCloseable, CueOutput {
     private val track = CueTrack(plan, this, packed, filter)
     private var passes: Passes? = null
@@ -71,7 +72,8 @@ internal class CuePlayer(
     }
 
     override fun effects(names: List<String>) {
-        if (!mix.enabled(Track.EFFECTS)) return
+        // Keep cue timing in sync while the builder observes the shot outside its lens.
+        if (external || !mix.enabled(Track.EFFECTS)) return
         if (names.isNotEmpty() && passes == null) passes = Passes(player)
         passes?.change(names)
     }

@@ -782,7 +782,15 @@ internal class Cinematics(
                             }
                             entity
                         } else null
-                    val filter = if (op == "camera") args.getOrNull(1) else null
+                    val filter =
+                        when {
+                            op == "camera" && args.size == 2 -> args[1]
+                            preview?.editable == true &&
+                                ((op == "external" && !preview.external) ||
+                                    (op == "camera" && preview.external)) ->
+                                preview.bookmark().filter
+                            else -> null
+                        }
                     require(args.size <= 2 && (filter == null || filter in filters))
                     if (filter != null && s.player.uniqueId !in packed) {
                         s.tell("pack")
