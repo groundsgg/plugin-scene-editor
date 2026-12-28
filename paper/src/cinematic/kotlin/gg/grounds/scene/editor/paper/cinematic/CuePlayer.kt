@@ -27,89 +27,32 @@ private class Passes(player: Player) {
 internal class CuePlayer(
     private val player: Player,
     plan: CompiledCinematic,
-    private val packed: Boolean,
+    packed: Boolean,
     filter: String?,
-) : AutoCloseable {
-    private val timeline = plan.timeline()
-    private var grade = filter
-    private var fade: String? = null
-    private var bars: String? = null
-    private var fadeEnd = Double.POSITIVE_INFINITY
-    private var barsEnd = Double.POSITIVE_INFINITY
+) : AutoCloseable, CueOutput {
+    private val track = CueTrack(plan, this, packed, filter)
     private var passes: Passes? = null
     private var caption = false
     private val sounds = mutableSetOf<Sound>()
-    private var end = plan.duration + 0.1
-    private var snapUntil = -1.0
 
-    fun finished(time: Double) = time >= end
+    fun finished(time: Double) = track.finished(time)
 
-    fun advance(time: Double): Boolean {
-        var changed = false
-        // Release the animated passes after the ramp. Their clocks are relative
-        // to the first rendered frame and must restart on the next trigger.
-        if (time >= fadeEnd) {
-            fade = if (fade == "fade_out") "fade_20" else null
-            fadeEnd = Double.POSITIVE_INFINITY
-            changed = true
-        }
-        if (time >= barsEnd) {
-            bars = if (bars == "bars_in") "letterbox_20" else null
-            barsEnd = Double.POSITIVE_INFINITY
-            changed = true
-        }
-        timeline.advanceTo(time) { arrival ->
-            val cue = arrival.cue
-            if (arrival.cut) snapUntil = time + 0.08
-            if (cue.caption.isNotBlank()) {
-                player.sendActionBar(Component.text(cue.caption))
-                caption = true
-                end = maxOf(end, time + 2.0)
-            }
-            val key =
-                when (cue.sound) {
-                    CueSound.NONE -> null
-                    CueSound.CLICK -> "ui.button.click"
-                    CueSound.WIND -> "entity.breeze.wind_burst"
-                    CueSound.PORTAL -> "entity.enderman.teleport"
-                    CueSound.SPLASH -> "entity.generic.splash"
-                }
-            if (key != null) {
-                val sound = Sound.sound(Key.key("minecraft", key), Sound.Source.PLAYER, 0.65f, 1f)
-                sounds.add(sound)
-                player.playSound(sound, Sound.Emitter.self())
-                end = maxOf(end, time + 0.8)
-            }
-            if (!packed) return@advanceTo
-            when (cue.grade) {
-                Grade.KEEP -> Unit
-                Grade.CLEAR -> grade = null
-                Grade.BLOOM -> grade = "bloom_12"
-                else -> grade = cue.grade.name.lowercase()
-            }
-            val pass = cue.transition.name.lowercase()
-            when (cue.transition) {
-                Transition.NONE -> Unit
-                Transition.FADE_IN,
-                Transition.FADE_OUT -> {
-                    fade = pass
-                    fadeEnd = time + 0.8
-                }
-                Transition.BARS_IN,
-                Transition.BARS_OUT -> {
-                    bars = pass
-                    barsEnd = time + 0.8
-                }
-            }
-            if (cue.transition != Transition.NONE) end = maxOf(end, time + 0.85)
-            changed = true
-        }
-        if (changed) {
-            val names = listOfNotNull(grade, bars, fade)
-            if (names.isNotEmpty() && passes == null) passes = Passes(player)
-            passes?.change(names)
-        }
-        return time < snapUntil
+    fun advance(time: Double) = track.advance(time)
+
+    override fun caption(text: String) {
+        caption = true
+        player.sendActionBar(Component.text(text))
+    }
+
+    override fun sound(key: String) {
+        val sound = Sound.sound(Key.key("minecraft", key), Sound.Source.PLAYER, 0.65f, 1f)
+        sounds.add(sound)
+        player.playSound(sound, Sound.Emitter.self())
+    }
+
+    override fun effects(names: List<String>) {
+        if (names.isNotEmpty() && passes == null) passes = Passes(player)
+        passes?.change(names)
     }
 
     override fun close() {
