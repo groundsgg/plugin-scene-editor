@@ -135,6 +135,7 @@ class WorldRouteTest {
         val worldMock = mock(org.bukkit.World::class.java)
         `when`(p.world).thenReturn(worldMock)
         val plugin = mock(JavaPlugin::class.java)
+        `when`(plugin.dataFolder).thenReturn(root.resolve("plugin").toFile())
         `when`(p.uniqueId).thenReturn(UUID.randomUUID())
         `when`(p.isOnline).thenReturn(true)
         `when`(p.locale()).thenReturn(Locale.GERMAN)
@@ -204,5 +205,72 @@ class WorldRouteTest {
         assertThrows(IllegalArgumentException::class.java) {
             sceneSettings(listOf("", "SUN", "12", "1", ""))
         }
+    }
+
+    @Test
+    fun writerLeaseReadOnlyReloadAndReconnect() {
+        val store = StudioFiles(root.resolve("studio"))
+        val target = world()
+        val user = UUID.randomUUID()
+        val reader = WorldRoute(target, UUID.randomUUID(), store)
+        WorldRoute(target, user, store).use { writer ->
+            writer.command("add")
+            writer.command("add", 4.0)
+            writer.command("save route")
+            writer.assets.export("published", writer.editor.draft)
+            reader.command("load route")
+            assertTrue(reader.readOnly)
+            assertNotNull(reader.editor.draft.compile())
+            assertThrows(WorldRoute.Conflict::class.java) { reader.command("add", 9.0) }
+            assertThrows(WorldRoute.Conflict::class.java) { reader.command("save route") }
+            writer.command("add", 8.0)
+            writer.checkpoint()
+            writer.command("add", 12.0)
+            assertThrows(IllegalArgumentException::class.java) { writer.command("load missing") }
+            assertNull(store.claim("route"))
+        }
+        reader.use {
+            it.command("load route")
+            assertFalse(it.readOnly)
+            assertEquals(2, it.editor.draft.nodes.size)
+            assertFalse(it.editor.canUndo)
+        }
+        WorldRoute(target, user, store).use {
+            it.recover()
+            assertEquals(4, it.editor.draft.nodes.size)
+            assertNull(it.editor.name)
+            assertThrows(WorldRoute.Conflict::class.java) { it.command("save route") }
+            it.command("save copy")
+            assertEquals(2, PreviewClock(it.assets.load("published")).count)
+        }
+    }
+
+    @Test
+    fun modeCommandsAreLocalizedAndReadOnlyExcludesMutations() {
+        for (locale in listOf(Locale.GERMAN, Locale.ENGLISH)) {
+            val text = Messages(locale)
+            for (mode in StudioMode.entries) {
+                assertTrue(text["mode" + mode.name].isNotBlank())
+                for (tool in Tool.entries) assertTrue(
+                    text[mode.shortcut(tool)?.key ?: tool.key].isNotBlank()
+                )
+            }
+        }
+        for (op in
+            listOf(
+                "save intro",
+                "undo",
+                "redo",
+                "applyCue",
+                "export intro",
+                "actor guard remove",
+                "actor guard point",
+                "pan clear",
+                "shareTarget",
+            )) assertFalse(readAction(op.split(" ")), op)
+        val mix = Mix().toggle(Track.AUDIO)
+        assertFalse(mix.enabled(Track.AUDIO))
+        assertTrue(mix.copy(solo = Track.AUDIO).enabled(Track.AUDIO))
+        assertFalse(mix.copy(solo = Track.AUDIO).enabled(Track.EFFECTS))
     }
 }

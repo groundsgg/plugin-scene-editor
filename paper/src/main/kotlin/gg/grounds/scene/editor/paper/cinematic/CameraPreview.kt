@@ -105,8 +105,9 @@ private class ClientCamera(private val player: Player) {
     }
 
     @Suppress("DEPRECATION")
-    fun restore() {
+    fun restore(attached: Boolean) {
         try {
+            if (!attached) return
             send(camera.newInstance(handle))
             send(change.newInstance(mode, player.gameMode.value.toFloat()))
             abilities.invoke(handle)
@@ -120,17 +121,29 @@ private class ClientCamera(private val player: Player) {
     }
 }
 
+internal data class Bookmark(
+    val time: Double,
+    val speed: Double,
+    val loop: ClosedFloatingPointRange<Double>?,
+    val external: Boolean,
+    val filter: String?,
+)
+
 internal class CameraPreview(
     private val plugin: JavaPlugin,
     private val player: Player,
     private val plan: CompiledCinematic,
-    filter: String?,
+    private val filter: String?,
     packed: Boolean,
     target: LivingEntity? = null,
     private val messages: Messages = Messages(player.locale()),
     npcs: List<gg.grounds.scene.format.Npc> = emptyList(),
+    private val guide: RouteView? = null,
+    private val mix: Mix = Mix(),
+    privateCopy: Boolean = false,
+    val editable: Boolean = true,
 ) : AutoCloseable {
-    private val cues = CuePlayer(player, plan, packed, filter)
+    private val cues = CuePlayer(player, plan, packed, filter, mix)
     private val world = player.world
     private val aim = target?.let { subject ->
         Aim { _, _ ->
@@ -155,7 +168,7 @@ internal class CameraPreview(
 
     private val actors =
         gg.grounds.cinematic.editor.ActorSession(
-            plan.stage,
+            if (mix.enabled(Track.ACTORS)) plan.stage else gg.grounds.cinematic.editor.Stage(),
             { actor ->
                 PaperRole(
                     plugin,
@@ -166,6 +179,7 @@ internal class CameraPreview(
                         actor.source != gg.grounds.cinematic.editor.ActorSource.MODEL &&
                             it.id.value == actor.reference
                     },
+                    privateCopy,
                 )
             },
             { _, anchor, _ ->
@@ -174,6 +188,59 @@ internal class CameraPreview(
                 }
             },
         )
+
+    val external
+        get() = guide != null
+
+    val paused
+        get() = clock.paused
+
+    val time
+        get() = clock.seconds
+
+    val duration
+        get() = plan.duration
+
+    val speed
+        get() = clock.speed
+
+    fun bookmark() = Bookmark(time, speed, clock.range, external, filter)
+
+    fun restore(mark: Bookmark) {
+        clock.speed = mark.speed
+        mark.loop
+            ?.takeIf { it.endInclusive <= duration }
+            ?.let { clock.loop(it.start, it.endInclusive) }
+        clock.seek(mark.time.coerceAtMost(duration))
+        snap()
+    }
+
+    private fun snap() {
+        seekPending = true
+        lastPose = null
+        hintTicks = 0
+    }
+
+    /** Scrubbing never advances the one-shot cue cursor through intermediate events. */
+    fun transport(args: List<String>) {
+        fun number(i: Int) = requireNotNull(args.getOrNull(i)).replace(',', '.').toDouble()
+        when (args.first()) {
+            "seek" -> clock.seek(number(1))
+            "step" -> clock.step(requireNotNull(args.getOrNull(1)).toInt())
+            "rate" -> {
+                clock.speed = number(1)
+                cues.freeze(time)
+                return
+            }
+            "loop" ->
+                if (args.getOrNull(1) == "off") {
+                    clock.clearLoop()
+                    return
+                } else clock.loop(number(1), number(2))
+            else -> throw IllegalArgumentException()
+        }
+        snap()
+    }
 
     fun control(op: String, point: Int? = null) {
         when (op) {
@@ -214,7 +281,12 @@ internal class CameraPreview(
     private fun hint() {
         if (clock.paused && hintTicks-- <= 0) {
             hintTicks = 20
-            cues.caption(messages["paused", clock.index + 1, clock.count, clock.seconds])
+            player.sendActionBar(
+                net.kyori.adventure.text.Component.text(
+                    if (external) messages["externalPaused", time]
+                    else messages["paused", clock.index + 1, clock.count, clock.seconds]
+                )
+            )
         }
     }
 
@@ -229,7 +301,9 @@ internal class CameraPreview(
     // Wait for Paper to pair the private display before sending the camera packet.
     fun tick(now: Long): State {
         val active = client != null
+        val wraps = clock.wraps
         val elapsed = if (active) clock.tick(now) else clock.seconds
+        if (clock.wraps != wraps) snap()
         val at =
             if (clock.paused && lastPose != null) requireNotNull(lastPose)
             else plan.sample(elapsed, aim, actors).location(world)
@@ -237,36 +311,41 @@ internal class CameraPreview(
             return State.UNAVAILABLE
         actors.render(elapsed.coerceAtMost(plan.duration), Vec3(at.x, at.y, at.z))
         val camera =
-            display
-                ?: world
-                    .spawn(at, BlockDisplay::class.java) {
-                        it.isVisibleByDefault = false
-                        it.isPersistent = false
-                        it.teleportDuration = 2
-                    }
-                    .also {
-                        display = it
-                        player.showEntity(plugin, it)
-                    }
-        if (!camera.isValid) return State.UNAVAILABLE
-        if (!camera.isTrackedBy(player))
+            if (guide != null) {
+                guide.guide(at)
+                null
+            } else
+                display
+                    ?: world
+                        .spawn(at, BlockDisplay::class.java) {
+                            it.isVisibleByDefault = false
+                            it.isPersistent = false
+                            it.teleportDuration = 2
+                        }
+                        .also {
+                            display = it
+                            player.showEntity(plugin, it)
+                        }
+        if (camera != null && !camera.isValid) return State.UNAVAILABLE
+        if (camera != null && !camera.isTrackedBy(player))
             return if (!active && ++waiting < 40) State.RUNNING else State.UNAVAILABLE
         if (!active) {
             val view = ClientCamera(player)
             client = view
-            view.enter(camera)
+            if (camera != null) view.enter(camera)
             clock.tick(now)
         }
-        if (plan.hasEnvironment) client?.environment(plan.environment(elapsed))
+        if (mix.enabled(Track.ENVIRONMENT) && plan.hasEnvironment)
+            client?.environment(plan.environment(elapsed))
         val snap =
             if (seekPending) {
                 cues.seek(elapsed)
                 seekPending = false
                 true
-            } else if (clock.paused) false else cues.advance(elapsed)
+            } else if (clock.paused) false else cues.advance(elapsed, clock.speed != 1.0)
         if (!clock.paused && cues.finished(elapsed)) return State.FINISHED
         // A jump can arrive while Paper is still pairing the display at its original pose.
-        if (snap || (active && !clock.paused)) {
+        if (camera != null && (snap || (active && !clock.paused))) {
             val ticks = if (snap) 0 else 2
             if (camera.teleportDuration != ticks) camera.teleportDuration = ticks
             if (!camera.teleport(at)) return State.UNAVAILABLE
@@ -280,12 +359,21 @@ internal class CameraPreview(
         val view = client
         client = null
         try {
-            if (player.isOnline) view?.restore()
+            if (player.isOnline) {
+                if (paused) player.sendActionBar(net.kyori.adventure.text.Component.empty())
+                view?.restore(!external)
+            }
         } finally {
             try {
                 cues.close()
             } finally {
-                actors.use { display?.remove() }
+                actors.use {
+                    try {
+                        display?.remove()
+                    } finally {
+                        guide?.clearGuide()
+                    }
+                }
                 display = null
             }
         }

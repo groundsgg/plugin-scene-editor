@@ -15,6 +15,8 @@ internal class RouteView(
     private val player: Player,
     private val messages: Messages,
 ) : AutoCloseable {
+    val layers = Layer.entries.toMutableSet()
+    private val guides = mutableListOf<BlockDisplay>()
     private val world = player.world
     private val displays = mutableMapOf<RoutePart, Display>()
     private var parts = emptyList<RoutePart>()
@@ -88,7 +90,50 @@ internal class RouteView(
         started = null
     }
 
+    fun clearGuide() {
+        guides.forEach { it.remove() }
+        guides.clear()
+    }
+
+    /** Move the eight private edges in place while the viewer flies around the shot. */
+    fun guide(at: Location) {
+        val towards = at.clone().add(at.direction)
+        val lines = frustum(Vec3(at.x, at.y, at.z), Vec3(towards.x, towards.y, towards.z))
+        if (guides.any { !it.isValid }) clearGuide()
+        for ((i, edge) in lines.withIndex()) {
+            val pos = edge.center.location()
+            val entity =
+                guides.getOrNull(i)
+                    ?: display(pos, BlockDisplay::class.java) {
+                            it.teleportDuration = 1
+                            it.block = Material.GOLD_BLOCK.createBlockData()
+                        }
+                        .also { guides += it }
+            if (entity.location.distanceSquared(pos) > 1e-10) entity.teleport(pos)
+            entity.setTransformationMatrix(beamMatrix(edge))
+        }
+    }
+
+    fun pickRole(editor: RouteEditor): String? {
+        if (dirty || !editor.visible || Layer.ACTORS !in layers) return null
+        val points =
+            editor.draft.stage.actors.flatMap { actor ->
+                actor.points.map { actor.id to actorHandle(it.position).center }
+            }
+        val visible =
+            displays
+                .filterValues { it.isValid && it.isTrackedBy(player) }
+                .keys
+                .map { it.center }
+                .toSet()
+        val index =
+            pickNode(player.eyeLocation, points.map { it.second }, visible, wallDistance())
+                ?: return null
+        return points[index].first
+    }
+
     override fun close() {
+        clearGuide()
         stop()
         displays.values.forEach { it.remove() }
         displays.clear()
@@ -105,9 +150,39 @@ internal class RouteView(
             world.isChunkLoaded(location.blockX shr 4, location.blockZ shr 4)
 
     private fun geometry(draft: CameraDraft, index: Int?): List<RoutePart> {
-        val route = routeGeometry(draft, index) + actorGeometry(draft.stage)
+        val route =
+            buildList<RoutePart> {
+                addAll(routeGeometry(draft, index, Layer.PATH in layers, Layer.GAZE in layers))
+                if (Layer.ACTORS in layers) addAll(actorGeometry(draft.stage))
+                for (node in draft.nodes) {
+                    val p = node.point.position
+                    if (Layer.AUDIO in layers && node.cue.sound != CueSound.NONE)
+                        add(
+                            Beam(
+                                Vec3(p.x - .33, p.y + .2, p.z),
+                                Vec3(p.x - .33, p.y + .62, p.z),
+                                .14,
+                                Tint.DIAMOND_BLOCK,
+                            )
+                        )
+                    if (Layer.EVENTS in layers && node.cue.scene?.event != null)
+                        add(
+                            Beam(
+                                Vec3(p.x + .33, p.y + .2, p.z),
+                                Vec3(p.x + .33, p.y + .62, p.z),
+                                .14,
+                                Tint.RED_CONCRETE,
+                            )
+                        )
+                }
+            }
         val handle = axes ?: return route
         if (index == null) return route
+        if (
+            handle == Handle.CAMERA && Layer.PATH !in layers ||
+                handle == Handle.TARGET && Layer.GAZE !in layers
+        )
+            return route
         val p = handle.origin(draft.nodes[index].point)
         for (axis in Axis.entries) {
             val end = axis.shift(p, Axis.LENGTH)

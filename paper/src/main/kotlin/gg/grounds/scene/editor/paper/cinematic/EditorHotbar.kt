@@ -46,7 +46,7 @@ internal fun Tool.command(count: Int, selected: Int?, hit: Int?): List<String>? 
 
 // Paper skips right-click-air events for empty server slots. Read only the virtual
 // controls on the connection thread. The editor consumes input on the server tick.
-internal class EditorHotbar(private val player: Player, messages: Messages) :
+internal class EditorHotbar(private val player: Player, private val messages: Messages) :
     ChannelDuplexHandler(), AutoCloseable {
     private val playerHandle = player.javaClass.getMethod("getHandle").invoke(player)
     private val listener = playerHandle.javaClass.getField("connection").get(playerHandle)
@@ -64,7 +64,24 @@ internal class EditorHotbar(private val player: Player, messages: Messages) :
     private val held = packet("ClientboundSetHeldSlot").getConstructor(Int::class.javaPrimitiveType)
     private val readSlot = packet("ServerboundSetCarriedItem").getMethod("getSlot")
     private val playerAction = packet("ServerboundPlayerAction").getMethod("getAction")
-    private val items = run {
+    private var mode = StudioMode.CAMERA
+
+    private var external = false
+    private var paused = false
+
+    fun switch(next: StudioMode, outside: Boolean, holding: Boolean) {
+        if (next == mode && external == outside && paused == holding) return
+        external = outside
+        paused = holding
+        mode = next
+        pending.set(-1)
+        items = packets()
+        dirty.set(true)
+    }
+
+    private var items = packets()
+
+    private fun packets() = run {
         val copy =
             Class.forName("org.bukkit.craftbukkit.inventory.CraftItemStack")
                 .getMethod("asNMSCopy", ItemStack::class.java)
@@ -72,10 +89,25 @@ internal class EditorHotbar(private val player: Player, messages: Messages) :
             packet("ClientboundSetPlayerInventory")
                 .getConstructor(Int::class.javaPrimitiveType, copy.returnType)
         Tool.entries.mapIndexed { i, tool ->
-            val item = ItemStack(tool.icon)
+            val shortcut =
+                if (!external) mode.shortcut(tool)
+                else
+                    when (tool) {
+                        Tool.PLAY ->
+                            Shortcut(
+                                if (paused) Material.LIME_DYE else Material.ORANGE_DYE,
+                                if (paused) "studioresume" else "studiopause",
+                                "",
+                            )
+                        Tool.MENU -> Shortcut(Material.COMPASS, "transport", "")
+                        Tool.PREVIOUS -> Shortcut(Material.ARROW, "stepBack", "")
+                        Tool.NEXT -> Shortcut(Material.TIPPED_ARROW, "stepAhead", "")
+                        else -> mode.shortcut(tool)
+                    }
+            val item = ItemStack(shortcut?.icon ?: tool.icon)
             item.editMeta { meta ->
                 meta.displayName(
-                    Component.text(messages[tool.key], NamedTextColor.AQUA)
+                    Component.text(messages[shortcut?.key ?: tool.key], NamedTextColor.AQUA)
                         .decoration(TextDecoration.ITALIC, false)
                 )
                 meta.lore(listOf(Component.text(messages["controls"], NamedTextColor.GRAY)))
@@ -90,11 +122,13 @@ internal class EditorHotbar(private val player: Player, messages: Messages) :
     @Volatile private var selected = player.inventory.heldItemSlot
     val handle: Handle?
         get() =
-            when (selected) {
-                Tool.MOVE.ordinal -> Handle.CAMERA
-                Tool.TARGET.ordinal -> Handle.TARGET
-                else -> null
-            }
+            if (mode != StudioMode.CAMERA) null
+            else
+                when (selected) {
+                    Tool.MOVE.ordinal -> Handle.CAMERA
+                    Tool.TARGET.ordinal -> Handle.TARGET
+                    else -> null
+                }
 
     fun selectTarget() {
         selected = Tool.TARGET.ordinal

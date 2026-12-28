@@ -254,6 +254,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 text["timingTitle", i + 1]
             } else {
                 field("name", editor.name ?: "intro")
+                button("studio") { listOf("studio") }
                 button("add") { listOf("add") }
                 button("overview") { listOf("overview") }
                 button("actors") { listOf("actor") }
@@ -276,7 +277,8 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                     button("camera") { listOf("lenses") }
                     button("pan") { listOf("pan") }
                 }
-                button("undo") { listOf("undo") }
+                if (editor.canUndo) button("undo") { listOf("undo") }
+                if (editor.canRedo) button("redo") { listOf("redo") }
                 if (count > 0 && s.player.hasPermission(SAVE))
                     button("save") { listOf("save", it.getText("name").orEmpty()) }
                 button("load") { listOf("load", it.getText("name").orEmpty()) }
@@ -520,7 +522,106 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         dialog(text["panTitle", text.panCount(keys.size), flight.duration])
     }
 
+    fun studio() {
+        columns = 3
+        for (mode in StudioMode.entries) {
+            val key = "mode" + mode.name
+            button(key, (if (mode == s.mode) "● " else "") + text[key]) {
+                listOf("mode", mode.name)
+            }
+        }
+        button("layers") { listOf("layers") }
+        button("mix") { listOf("mix") }
+        if (s.editor.draft.flight != null) {
+            button("external") { listOf("external") }
+            button("camera") { listOf("camera") }
+        }
+        if (s.camera != null) button("transport") { listOf("transport") }
+        button("recover") { listOf("recover") }
+        button("back") { listOf("menu") }
+        dialog(text[if (s.route.readOnly) "locked" else "studio"])
+    }
+
+    fun layers() {
+        for (layer in Layer.entries) {
+            val key = "layer" + layer.name
+            button(key, (if (layer in s.view.layers) "● " else "○ ") + text[key]) {
+                listOf("layer", layer.name, "menu")
+            }
+        }
+        button("back") { listOf("studio") }
+        dialog(text["layers"])
+    }
+
+    fun mix() {
+        for (track in Track.entries) {
+            val label = text["track" + track.name]
+            button("mute", (if (track in s.mix.muted) "● " else "○ ") + text["mute", label]) {
+                listOf("mute", track.name, "menu")
+            }
+            button("solo", (if (track == s.mix.solo) "● " else "○ ") + text["solo", label]) {
+                listOf("solo", track.name, "menu")
+            }
+        }
+        button("back") { listOf("studio") }
+        dialog(text["mix"])
+    }
+
+    fun transport(preview: CameraPreview, page: String?) {
+        fun seconds(t: Double) =
+            java.math.BigDecimal.valueOf(t)
+                .setScale(3, java.math.RoundingMode.DOWN)
+                .stripTrailingZeros()
+                .toPlainString()
+        when (page) {
+            "loop" -> {
+                field("inPoint", seconds(preview.bookmark().loop?.start ?: 0.0))
+                field(
+                    "outPoint",
+                    seconds(preview.bookmark().loop?.endInclusive ?: preview.duration),
+                )
+                button("loop") {
+                    listOf(
+                        "loop",
+                        it.getText("inPoint").orEmpty(),
+                        it.getText("outPoint").orEmpty(),
+                    )
+                }
+                button("clearLoop") { listOf("loop", "off") }
+            }
+            "rate" -> {
+                field("rate", preview.speed.toString())
+                button("rate") { listOf("rate", it.getText("rate").orEmpty()) }
+                for (speed in listOf("0.25", "0.5", "1", "2", "4")) button("rate", "$speed×") {
+                    listOf("rate", speed)
+                }
+            }
+            null -> {
+                field("seek", seconds(preview.time.coerceAtMost(preview.duration)))
+                button("seek") { listOf("seek", it.getText("seek").orEmpty()) }
+                button("rate", text["rate"] + " · " + preview.speed + "×") {
+                    listOf("transport", "rate")
+                }
+                button("stepBack") { listOf("step", "-1") }
+                button("stepAhead") { listOf("step", "1") }
+                button("loopEdit") { listOf("transport", "loop") }
+                val command = if (preview.paused) "resume" else "pause"
+                button("studio" + command) { listOf(command) }
+                if (preview.editable)
+                    button(if (preview.external) "camera" else "external") {
+                        listOf(if (preview.external) "camera" else "external")
+                    }
+                button("studio") { listOf("studio") }
+                button("studioStop") { listOf("stop") }
+            }
+            else -> throw IllegalArgumentException()
+        }
+        if (page != null) button("back") { listOf("transport") }
+        dialog(text["transport"])
+    }
+
     fun camera(packed: Boolean) {
+        button("external") { listOf("external") }
         button("plain", hint = text["previewControls"]) { listOf("camera") }
         s.editor.selected?.let { index ->
             button("jumpPoint", hint = text["previewControls"]) {

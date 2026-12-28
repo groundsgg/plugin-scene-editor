@@ -87,9 +87,10 @@ internal class PaperRole(
     private val actor: Actor,
     private val model: NpcModel?,
     private val npc: Npc?,
+    privateCopy: Boolean = false,
 ) : ActorBinding {
     private val world = viewer.world
-    private val shared = actor.source == ActorSource.WORLD
+    private val shared = !privateCopy && actor.source == ActorSource.WORLD
     private val stand =
         if (model == null && actor.source != ActorSource.MODEL)
             requireNotNull(taggedCast(viewer)[actor.reference])
@@ -302,12 +303,15 @@ internal class PaperRole(
     }
 }
 
+internal fun actorHandle(p: Vec3) =
+    Beam(Vec3(p.x, p.y + .14, p.z), Vec3(p.x, p.y + .47, p.z), .22, Tint.LIME_CONCRETE)
+
 internal fun actorGeometry(stage: Stage): List<Beam> = buildList {
     for (actor in stage.actors) {
         for ((i, point) in actor.points.withIndex()) {
             val p = point.position
             val start = Vec3(p.x, p.y + .14, p.z)
-            add(Beam(start, Vec3(p.x, p.y + .47, p.z), .22, Tint.LIME_CONCRETE))
+            add(actorHandle(p))
             val next = actor.points.getOrNull(i + 1) ?: continue
             val end = next.position
             if (!point.cut)

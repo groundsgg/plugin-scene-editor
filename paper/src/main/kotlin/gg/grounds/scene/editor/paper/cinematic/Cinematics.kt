@@ -19,27 +19,88 @@ import org.bukkit.plugin.java.JavaPlugin
 internal const val EDIT = "grounds.scene.edit"
 internal const val SAVE = "grounds.scene.save"
 
-internal class WorldRoute(val target: BuildWorldTarget) {
+internal class WorldRoute(
+    val target: BuildWorldTarget,
+    private val owner: UUID? = null,
+    private val studio: StudioFiles? = null,
+) : AutoCloseable {
+    private var lease: AutoCloseable? = null
+    var readOnly = false
+        private set
+
+    fun checkpoint() {
+        if (studio == null || owner == null || readOnly || checkpointed === editor.draft) return
+        studio.checkpoint(owner, editor.draft)
+        checkpointed = editor.draft
+    }
+
+    fun recover() {
+        val snapshot = requireNotNull(studio).recover(requireNotNull(owner))
+        editor.recover(snapshot)
+        lease?.close()
+        lease = null
+        revision = null
+        readOnly = false
+        checkpointed = snapshot
+    }
+
+    override fun close() {
+        try {
+            checkpoint()
+        } finally {
+            lease?.close()
+            lease = null
+        }
+    }
+
     private val directory = target.worldFolder.resolve("cinematics")
     private val files = DraftFiles(directory)
     val assets = CinematicFiles(directory)
     val editor = RouteEditor(files)
+    private var checkpointed = editor.draft
+    private var baseline = editor.draft
+    val unsaved
+        get() = editor.draft !== baseline
+
     private var revision: Pair<String, String>? = null
 
     fun edit(args: List<String>, capture: () -> Point) {
         val op = args.first()
+        if (readOnly && op !in listOf("load", "select", "overview", "show", "hide"))
+            throw Conflict()
         if (op == "save" || op == "load") {
             require(args.size == 2 && !Files.isSymbolicLink(directory))
             val name = args[1]
-            if (op == "save") {
-                val seen = revision?.takeIf { it.first == name }?.second
-                if (files.exists(name)) {
-                    if (seen == null || files.load(name).toJson() != seen) throw Conflict()
-                } else if (seen != null) throw Conflict()
+            val same = name == editor.name && lease != null
+            val acquired = if (same) lease else studio?.claim(name)
+            if (op == "save" && studio != null && acquired == null) throw Conflict()
+            try {
+                if (op == "save") {
+                    val seen = revision?.takeIf { it.first == name }?.second
+                    if (files.exists(name)) {
+                        if (seen == null || files.load(name).toJson() != seen) throw Conflict()
+                    } else if (seen != null) throw Conflict()
+                }
+                if (op == "load") {
+                    require(files.exists(name))
+                    checkpoint()
+                }
+                editor.edit(args, capture)
+            } catch (e: Exception) {
+                if (!same) acquired?.close()
+                throw e
             }
+            if (!same) lease?.close()
+            lease = acquired
+            readOnly = studio != null && acquired == null
+            revision = name to editor.draft.toJson()
+            val hadChanges = unsaved
+            baseline = editor.draft
+            checkpointed = editor.draft
+            if (op == "save" && owner != null && hadChanges) studio?.discard(owner)
+            return
         }
         editor.edit(args, capture)
-        if (op == "save" || op == "load") revision = args[1] to editor.draft.toJson()
     }
 
     class Conflict : Exception()
@@ -52,6 +113,10 @@ internal class Session(
     val messages: Messages,
 ) {
     var npcs: List<gg.grounds.scene.format.Npc> = emptyList()
+    var mix = Mix()
+    var mode = StudioMode.CAMERA
+    var actorId: String? = null
+    var checkpointFailed = false
     var tools: EditorHotbar? = null
     var drag: AxisDrag? = null
     var showingAxes: Handle? = null
@@ -104,6 +169,22 @@ internal class Cinematics(
             org.bukkit.command.TabCompleter { _, _, _, args ->
                 if (args.size == 1)
                     listOf(
+                            "studio",
+                            "mode",
+                            "external",
+                            "layer",
+                            "layers",
+                            "seek",
+                            "step",
+                            "loop",
+                            "rate",
+                            "mute",
+                            "solo",
+                            "mix",
+                            "transport",
+                            "undo",
+                            "redo",
+                            "recover",
                             "menu",
                             "actor",
                             "add",
@@ -149,11 +230,46 @@ internal class Cinematics(
                                         it.install()
                                         s.tools = it
                                     }
+                            if (s.player.ticksLived % 40 == 0) {
+                                try {
+                                    s.route.checkpoint()
+                                    s.checkpointFailed = false
+                                } catch (_: IOException) {
+                                    if (!s.checkpointFailed) s.tell("autosaveFailed")
+                                    s.checkpointFailed = true
+                                } catch (_: IllegalArgumentException) {
+                                    if (!s.checkpointFailed) s.tell("autosaveFailed")
+                                    s.checkpointFailed = true
+                                }
+                            }
+                            tools.switch(
+                                s.mode,
+                                s.camera?.external == true,
+                                s.camera?.paused == true,
+                            )
                             if (s.drag != null && s.drag?.handle != tools.handle) cancelDrag(s)
                             val input = tools.tick()
-                            if (input != null && s.camera == null) use(s, input)
+                            if (input != null && (s.camera == null || s.camera?.external == true)) {
+                                if (s.camera != null && input == Tool.MENU)
+                                    action(s, listOf("transport"))
+                                else if (s.camera != null && input == Tool.PLAY)
+                                    action(
+                                        s,
+                                        listOf(if (s.camera?.paused == true) "resume" else "pause"),
+                                    )
+                                else if (
+                                    s.camera != null && input in listOf(Tool.PREVIOUS, Tool.NEXT)
+                                )
+                                    action(
+                                        s,
+                                        listOf("step", if (input == Tool.PREVIOUS) "-1" else "1"),
+                                    )
+                                else if (s.camera == null || s.camera?.paused == true) use(s, input)
+                            }
                             val camera = s.camera
                             if (camera != null) {
+                                if (camera.external && s.player.ticksLived % 2 == 0)
+                                    s.view.tick(s.editor)
                                 when (camera.tick(System.nanoTime())) {
                                     CameraPreview.State.RUNNING -> Unit
                                     CameraPreview.State.FINISHED -> s.stopCamera()
@@ -223,7 +339,21 @@ internal class Cinematics(
         val session =
             sessions.getOrPut(p.uniqueId) {
                 val text = Messages(p.locale())
-                Session(p, WorldRoute(target), RouteView(plugin, p, text), text)
+                Session(
+                    p,
+                    WorldRoute(
+                        target,
+                        p.uniqueId,
+                        StudioFiles(
+                            plugin.dataFolder
+                                .toPath()
+                                .resolve("studio")
+                                .resolve(target.worldId.toString())
+                        ),
+                    ),
+                    RouteView(plugin, p, text),
+                    text,
+                )
             }
         action(session, args.toList())
     }
@@ -234,6 +364,39 @@ internal class Cinematics(
     }
 
     private fun use(s: Session, tool: Tool) {
+        if (s.mode == StudioMode.ACTOR && tool == Tool.SELECT) {
+            val id = s.view.pickRole(s.editor)
+            if (id != null) {
+                action(s, listOf("actor", id))
+                return
+            }
+        }
+        val shortcut = s.mode.shortcut(tool)
+        if (shortcut != null) {
+            val role =
+                s.editor.draft.stage.actors.firstOrNull { it.id == s.actorId }
+                    ?: s.editor.draft.stage.actors.firstOrNull()
+            val command =
+                when (shortcut.command) {
+                    "roleRoute",
+                    "roleGaze",
+                    "roleAdd" ->
+                        if (role == null) listOf("actor")
+                        else
+                            listOf(
+                                "actor",
+                                role.id,
+                                when (shortcut.command) {
+                                    "roleRoute" -> "route"
+                                    "roleGaze" -> "gaze"
+                                    else -> "point"
+                                },
+                            )
+                    else -> shortcut.command.split(" ")
+                }
+            action(s, command)
+            return
+        }
         val drag = s.drag
         if (drag != null) {
             if (tool != Tool.SELECT) {
@@ -259,7 +422,7 @@ internal class Cinematics(
             }
             return
         }
-        val handle = s.tools?.handle
+        val handle = s.tools?.handle?.takeUnless { s.route.readOnly || s.camera != null }
         if (tool == Tool.SELECT && handle != null) {
             val grabbed = s.view.grab(s.editor, handle)
             if (grabbed != null) {
@@ -293,8 +456,23 @@ internal class Cinematics(
         val editor = s.editor
         s.generation++
         s.drag = null
+        val before = editor.draft
+        val oldMix = s.mix
+        val preview = s.camera
         try {
             val control = args.firstOrNull()
+            if (control in listOf("seek", "step", "loop", "rate", "transport")) {
+                if (preview == null) {
+                    s.tell("noPreview")
+                    return
+                }
+                if (control == "transport") {
+                    val nonce = s.generation
+                    RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
+                        .transport(preview, args.getOrNull(1))
+                } else preview.transport(args)
+                return
+            }
             if (control in listOf("pause", "resume", "prev", "next", "jump")) {
                 val point =
                     if (control == "jump") {
@@ -315,7 +493,27 @@ internal class Cinematics(
                 }
                 require(point in 1..editor.draft.nodes.size)
             }
-            s.stopCamera()
+            if (s.route.readOnly && !readAction(args)) {
+                s.tell("locked")
+                return
+            }
+            if (
+                control in
+                    listOf(
+                        "load",
+                        "recover",
+                        "stop",
+                        "camera",
+                        "external",
+                        "sequence",
+                        "jump",
+                        "track",
+                        "play",
+                        "exit",
+                    )
+            )
+                s.stopCamera()
+            else if (preview != null && !preview.paused) preview.control("pause")
             s.npcs =
                 service
                     ?.previewSnapshot(s.player.world.uid)
@@ -324,7 +522,65 @@ internal class Cinematics(
                     ?.filterIsInstance<gg.grounds.scene.format.Npc>()
                     ?.filter { it.visible }
                     .orEmpty()
+            val nonceStudio = s.generation
+            fun studioMenu() =
+                RouteMenu(s) { next -> if (s.generation == nonceStudio) action(s, next) }
             when (val op = args.firstOrNull()) {
+                "studio" -> {
+                    studioMenu().studio()
+                    return
+                }
+                "layers" -> {
+                    studioMenu().layers()
+                    return
+                }
+                "mix" -> {
+                    studioMenu().mix()
+                    return
+                }
+                "mode" -> {
+                    s.mode = StudioMode.valueOf(requireNotNull(args.getOrNull(1)).uppercase())
+                    s.tools?.switch(s.mode, s.camera?.external == true, s.camera?.paused == true)
+                    s.tell("mode" + s.mode.name)
+                    return
+                }
+                "layer" -> {
+                    val layer = Layer.valueOf(requireNotNull(args.getOrNull(1)).uppercase())
+                    if (!s.view.layers.add(layer)) s.view.layers.remove(layer)
+                    s.view.changed()
+                    if (args.size > 2) studioMenu().layers()
+                    return
+                }
+                "solo",
+                "mute" -> {
+                    val value = requireNotNull(args.getOrNull(1))
+                    val track = if (value == "off") null else Track.valueOf(value.uppercase())
+                    s.mix =
+                        if (op == "mute") s.mix.toggle(requireNotNull(track))
+                        else s.mix.copy(solo = track?.takeUnless { it == s.mix.solo })
+                    if (args.size > 2) studioMenu().mix()
+                    else if (track != null)
+                        s.tell(
+                            if (s.mix.enabled(track)) "enabled" else "disabled",
+                            s.messages["track" + track.name],
+                        )
+                    return
+                }
+                "recover" -> {
+                    if (s.route.unsaved) {
+                        s.tell("protectDraft")
+                        return
+                    }
+                    try {
+                        s.route.recover()
+                    } catch (_: IllegalArgumentException) {
+                        s.tell("noRecovery")
+                        return
+                    }
+                    s.view.changed()
+                    s.tell("recovered")
+                    return
+                }
                 null,
                 "menu",
                 "properties" -> {
@@ -467,6 +723,9 @@ internal class Cinematics(
                     val menu = RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
                     try {
                         editActor(s, args.drop(1), menu)
+                        args.getOrNull(1)?.let {
+                            s.actorId = if (args.getOrNull(2) == "rename") args.getOrNull(3) else it
+                        }
                     } catch (_: IllegalArgumentException) {
                         s.tell("actorInvalid")
                     }
@@ -495,6 +754,7 @@ internal class Cinematics(
                 }
                 "jump",
                 "sequence",
+                "external",
                 "track",
                 "camera" -> {
                     val plan =
@@ -528,7 +788,7 @@ internal class Cinematics(
                         s.tell("pack")
                         return
                     }
-                    s.view.close()
+                    if (op != "external") s.view.close() else s.view.changed()
                     s.player.sendActionBar(Component.empty())
                     s.camera =
                         CameraPreview(
@@ -540,7 +800,17 @@ internal class Cinematics(
                             target,
                             s.messages,
                             s.npcs,
+                            if (op == "external") s.view else null,
+                            s.mix,
+                            s.route.readOnly,
+                            op != "sequence" && op != "track",
                         )
+                    if (op == "jump" || op == "external" || op == "camera") {
+                        if (preview?.editable == true && op != "jump" && args.size == 1) {
+                            s.camera?.restore(preview.bookmark())
+                            if (!preview.paused) s.camera?.control("resume")
+                        }
+                    }
                     if (op == "jump") s.camera?.control("jump", args[1].toInt())
                     return
                 }
@@ -588,7 +858,7 @@ internal class Cinematics(
             s.view.changed()
             when (args.first()) {
                 "save" -> s.tell("saved", args[1])
-                "load" -> s.tell("loaded", args[1])
+                "load" -> s.tell(if (s.route.readOnly) "readOnly" else "loaded", args[1])
                 "select" -> s.tell("picked", args[1])
                 else ->
                     if (editor.draft.nodes.size == 1) s.tell("single")
@@ -605,6 +875,37 @@ internal class Cinematics(
             s.tell("invalid")
         } catch (error: IOException) {
             s.tell("io")
+        } finally {
+            if (
+                preview != null &&
+                    preview === s.camera &&
+                    (before !== editor.draft || oldMix != s.mix)
+            ) {
+                val mark = preview.bookmark()
+                s.stopCamera()
+                if (preview.editable && editor.draft.flight != null) {
+                    try {
+                        s.camera =
+                            CameraPreview(
+                                plugin,
+                                s.player,
+                                editor.draft.compile(),
+                                mark.filter,
+                                s.player.uniqueId in packed,
+                                null,
+                                s.messages,
+                                s.npcs,
+                                if (mark.external) s.view else null,
+                                s.mix,
+                                s.route.readOnly,
+                            )
+                        s.camera?.restore(mark)
+                    } catch (_: IllegalArgumentException) {
+                        s.stopCamera()
+                        s.tell("sequenceInvalid")
+                    }
+                }
+            }
         }
     }
 
@@ -614,7 +915,21 @@ internal class Cinematics(
             session.stopCamera()
             session.view.close()
         } finally {
-            session.tools?.close()
+            try {
+                session.tools?.close()
+            } finally {
+                try {
+                    session.route.close()
+                } catch (e: Exception) {
+                    if (player.isOnline)
+                        player.sendMessage(Component.text(session.messages["autosaveFailed"]))
+                    plugin.logger.log(
+                        Level.WARNING,
+                        "Studio checkpoint failed (worldId=${session.route.target.worldId}, playerId=${player.uniqueId})",
+                        e,
+                    )
+                }
+            }
         }
         if (player.isOnline) session.tell("closed")
     }
@@ -660,13 +975,16 @@ internal class Cinematics(
     @EventHandler
     fun input(event: PlayerInputEvent) {
         val session = sessions[event.player.uniqueId] ?: return
+        if (session.camera?.external == true) return
         if (event.input.isSneak) session.stopCamera() else session.camera?.input(event.input)
     }
 
     @EventHandler(ignoreCancelled = true)
     fun move(event: PlayerMoveEvent) {
         if (event is PlayerTeleportEvent) return
-        if (sessions[event.player.uniqueId]?.camera != null && event.hasChangedPosition())
+        if (
+            sessions[event.player.uniqueId]?.camera?.external == false && event.hasChangedPosition()
+        )
             event.isCancelled = true
     }
 
