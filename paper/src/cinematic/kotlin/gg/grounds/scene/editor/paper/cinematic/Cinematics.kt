@@ -117,6 +117,7 @@ internal class Cinematics(
                             "select",
                             "focus",
                             "timeline",
+                            "effects",
                             "properties",
                             "load",
                             "save",
@@ -326,6 +327,7 @@ internal class Cinematics(
                 }
                 "timeline",
                 "cue",
+                "effects",
                 "timing" -> {
                     val index = if (args.size == 1) editor.selected ?: 0 else args[1].toInt() - 1
                     require(index in editor.draft.nodes.indices)
@@ -334,6 +336,7 @@ internal class Cinematics(
                     when (op) {
                         "timeline" -> menu.timeline(index)
                         "cue" -> menu.cue(index)
+                        "effects" -> menu.effects(index)
                         else -> {
                             s.route.edit(listOf("select", (index + 1).toString()), s::capture)
                             s.view.changed()
@@ -342,6 +345,23 @@ internal class Cinematics(
                     }
                     return
                 }
+                "applyFx" -> {
+                    require(args.size == 7)
+                    val index = args[1].toInt() - 1
+                    val node = requireNotNull(editor.draft.nodes.getOrNull(index))
+                    fun layer(value: String) = if (value == "keep") null else value.toInt()
+                    val effects =
+                        CueEffects(args[3].toInt(), args[4].toInt(), layer(args[5]), layer(args[6]))
+                    editor.timeline(
+                        index,
+                        node.cue.copy(transition = Transition.valueOf(args[2]), effects = effects),
+                        node.outgoing.cut,
+                    )
+                    s.view.changed()
+                    action(s, listOf("timeline", args[1]))
+                    return
+                }
+                "cueFx",
                 "applyCue" -> {
                     require(args.size == 6)
                     val index = args[1].toInt() - 1
@@ -351,6 +371,7 @@ internal class Cinematics(
                             CueSound.valueOf(args[3]),
                             Grade.valueOf(args[4]),
                             Transition.valueOf(args[5]),
+                            requireNotNull(editor.draft.nodes.getOrNull(index)).cue.effects,
                         )
                     editor.timeline(
                         index,
@@ -358,7 +379,7 @@ internal class Cinematics(
                         requireNotNull(editor.draft.nodes.getOrNull(index)).outgoing.cut,
                     )
                     s.view.changed()
-                    action(s, listOf("timeline", args[1]))
+                    action(s, listOf(if (op == "cueFx") "effects" else "timeline", args[1]))
                     return
                 }
                 "focus" -> {

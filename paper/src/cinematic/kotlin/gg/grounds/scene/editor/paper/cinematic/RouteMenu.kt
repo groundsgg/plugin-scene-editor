@@ -144,7 +144,12 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
             val marks = buildList {
                 if (cue.caption.isNotEmpty()) add("T")
                 if (cue.sound != CueSound.NONE) add("S")
-                if (cue.grade != Grade.KEEP || cue.transition != Transition.NONE) add("FX")
+                if (
+                    cue.grade != Grade.KEEP ||
+                        cue.transition != Transition.NONE ||
+                        cue.effects != CueEffects()
+                )
+                    add("FX")
             }
             val hint =
                 listOf(
@@ -152,6 +157,11 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                         text["sound"] + " · " + text[cue.sound.name],
                         text["grade"] + " · " + text[cue.grade.name],
                         text["transition"] + " · " + text[cue.transition.name],
+                        if (cue.transition != Transition.NONE)
+                            "${cue.effects.durationMs} ms · ${cue.effects.strength}%"
+                        else "",
+                        cue.effects.vignette?.let { text["VIGNETTE"] + " · $it%" }.orEmpty(),
+                        cue.effects.bloom?.let { text["BLOOM"] + " · $it%" }.orEmpty(),
                     )
                     .filter { it.isNotBlank() }
                     .joinToString("\n")
@@ -203,22 +213,55 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         option("sound", CueSound.entries.map { it.name }, cue.sound.name)
         option("grade", Grade.entries.map { it.name }, cue.grade.name)
         option("transition", Transition.entries.map { it.name }, cue.transition.name)
-        button("applyCue") { view ->
+        fun values(view: DialogResponseView, action: String) =
             listOf(
-                "applyCue",
+                action,
                 (index + 1).toString(),
                 view.getText("caption").orEmpty(),
                 view.getText("sound").orEmpty(),
                 view.getText("grade").orEmpty(),
                 view.getText("transition").orEmpty(),
             )
-        }
+        button("applyCue") { values(it, "applyCue") }
+        button("editFx", hint = text["editFxHint"]) { values(it, "cueFx") }
         if (draft.flight != null)
             button("jumpPoint", hint = text["previewControls"]) {
                 listOf("jump", (index + 1).toString())
             }
         button("back") { listOf("timeline", (index + 1).toString()) }
         dialog(text["cueTitle", index + 1, draft.flight?.arrivals?.get(index) ?: 0.0])
+    }
+
+    fun effects(index: Int) {
+        val cue = s.editor.draft.nodes[index].cue
+        val fx = cue.effects
+        fun levels(key: String, values: List<Int?>, current: Int?, suffix: String = "%") {
+            val options = values.map { v ->
+                OptionEntry.create(
+                    v?.toString() ?: "keep",
+                    Component.text(if (v == null) text["KEEP"] else "$v$suffix"),
+                    v == current,
+                )
+            }
+            inputs += DialogInput.singleOption(key, 250, options, Component.text(text[key]), true)
+        }
+        option("transition", Transition.entries.map { it.name }, cue.transition.name)
+        levels("fxDuration", CueEffects.durations, fx.durationMs, " ms")
+        levels("fxStrength", CueEffects.strengths, fx.strength)
+        fun layer(key: String, current: Int?) {
+            val choices = (listOf(0, 25, 50, 75, 100) + listOfNotNull(current)).distinct().sorted()
+            levels(key, listOf(null) + choices, current)
+        }
+        layer("VIGNETTE", fx.vignette)
+        layer("BLOOM", fx.bloom)
+        button("applyCue") { view ->
+            listOf("applyFx", (index + 1).toString()) +
+                listOf("transition", "fxDuration", "fxStrength", "VIGNETTE", "BLOOM").map {
+                    view.getText(it).orEmpty()
+                }
+        }
+        button("back") { listOf("cue", (index + 1).toString()) }
+        dialog(text["fxTitle", index + 1])
     }
 
     fun focus(index: Int) {

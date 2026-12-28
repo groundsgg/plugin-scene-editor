@@ -73,6 +73,12 @@ You can also use `/cine pan 0`, `/cine pan 1.5` and `/cine pan end`. The pan ove
 
 For a temporary live preview, look at a visible player or mob within 48 blocks and run `/cine track` or choose **Follow target** in the pan menu. The camera follows the subject's eyes. When the subject leaves tracking range, the saved pan or path target takes over. The subject is never saved.
 
+### Combining visual effects
+
+Open a point in the timeline and choose **Apply + effects**, or run `/cine effects 2` for point 2. Choose a fade or letterbox transition, its duration and its peak strength. Use the same strength when reversing a transition. Vignette and bloom can be layered over a color filter. **Keep** preserves a layer across points. Choose 0% to remove it. Apply your changes and save the draft.
+
+Build and serve the matching cinematic pack before previewing custom transitions. Update both the configured URL and SHA-1 when replacing an older pack. The library's `layers` sequence and `terrace` path provide a ready-to-play example.
+
 ### Reusing a path
 
 Use `/cine export <id>` with scene save permission and at least two points. This takes a snapshot of your current edit in the build world's `cinematics/` directory. It creates `paths/<id>.json` for motion and `sequences/<id>.json` for the ordered shots and their events. Choose a new ID if either file exists. IDs use 1–48 lowercase ASCII letters, digits, underscores or hyphens.
