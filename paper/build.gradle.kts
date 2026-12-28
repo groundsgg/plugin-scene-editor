@@ -74,3 +74,22 @@ tasks.named<org.gradle.language.jvm.tasks.ProcessResources>("processResources") 
         expand("version" to project.version.toString())
     }
 }
+
+// Opt in with an OSS checkout while the editor is not published.
+if (providers.gradleProperty("cinematicLibrary").isPresent) {
+    kotlin.sourceSets.main { kotlin.srcDir("src/cinematic/kotlin") }
+    kotlin.sourceSets.test { kotlin.srcDir("src/cinematicTest/kotlin") }
+    sourceSets.main { resources.srcDir("src/cinematic/resources") }
+    dependencies { implementation("gg.grounds:cinematic-editor:0.1.0-SNAPSHOT") }
+    tasks.withType<ProcessResources>().configureEach {
+        val cineCommand = "commands:\n  cine:\n    permission: grounds.scene.edit\n    usage: /cine"
+        inputs.property("cinematicCommand", cineCommand)
+        filesMatching("plugin.yml") {
+            filter { line ->
+                if (line == "commands:") cineCommand else line
+            }
+        }
+    }
+} else {
+    kotlin.sourceSets.main { kotlin.srcDir("src/standard/kotlin") }
+}

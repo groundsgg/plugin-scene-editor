@@ -21,3 +21,5 @@ pluginManagement {
 rootProject.name = "plugin-scene-editor"
 
 include("common", "paper")
+
+providers.gradleProperty("cinematicLibrary").orNull?.let { includeBuild(it) }
