@@ -29,6 +29,8 @@ internal class CuePlayer(
     plan: CompiledCinematic,
     packed: Boolean,
     filter: String?,
+    private val mix: Mix = Mix(),
+    private val external: Boolean,
 ) : AutoCloseable, CueOutput {
     private val track = CueTrack(plan, this, packed, filter)
     private var passes: Passes? = null
@@ -54,20 +56,24 @@ internal class CuePlayer(
 
     fun finished(time: Double) = track.finished(time)
 
-    fun advance(time: Double) = track.advance(time)
+    fun advance(time: Double, manual: Boolean = false) = track.advance(time, manual)
 
     override fun caption(text: String) {
+        if (!mix.enabled(Track.CAPTIONS)) return
         caption = true
         player.sendActionBar(Component.text(text))
     }
 
     override fun sound(key: String) {
+        if (!mix.enabled(Track.AUDIO)) return
         val sound = Sound.sound(Key.key("minecraft", key), Sound.Source.PLAYER, 0.65f, 1f)
         sounds.add(sound)
         player.playSound(sound, Sound.Emitter.self())
     }
 
     override fun effects(names: List<String>) {
+        // Keep cue timing in sync while the builder observes the shot outside its lens.
+        if (external || !mix.enabled(Track.EFFECTS)) return
         if (names.isNotEmpty() && passes == null) passes = Passes(player)
         passes?.change(names)
     }

@@ -102,6 +102,16 @@
       ]
     },
     {
+      "key": "grounds.scene.cinematic.world",
+      "label": "Control shared NPCs during a cinematic preview",
+      "description": "Control shared NPCs during a cinematic preview.",
+      "supportedScopes": [
+        "GLOBAL",
+        "SERVER_TYPE",
+        "SERVER"
+      ]
+    },
+    {
       "key": "grounds.scene.save",
       "label": "Save scene changes to the current build world",
       "description": "Save scene changes to the current build world.",
