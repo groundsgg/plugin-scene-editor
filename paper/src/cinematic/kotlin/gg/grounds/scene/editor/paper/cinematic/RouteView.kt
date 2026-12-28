@@ -28,6 +28,23 @@ internal class RouteView(
         stop()
     }
 
+    fun pick(editor: RouteEditor): Int? {
+        if (dirty || !editor.visible) return null
+        val eye = player.eyeLocation
+        val direction = eye.direction
+        val wall =
+            world.rayTraceBlocks(eye, direction, 48.0, org.bukkit.FluidCollisionMode.NEVER, true)
+        val limit = wall?.hitPosition?.distance(eye.toVector()) ?: 48.0
+        val visible =
+            displays.entries
+                .filter { (part, entity) ->
+                    part is Beam && entity.isValid && entity.isTrackedBy(player)
+                }
+                .map { it.key.center }
+                .toSet()
+        return pickNode(eye, editor.draft.nodes.map { it.point.position }, visible, limit)
+    }
+
     fun play() {
         started = System.nanoTime()
     }
@@ -151,4 +168,32 @@ internal fun beamMatrix(beam: Beam): Matrix4f {
         )
         .scale(width, width, length + 0.12f * width)
         .translate(-0.5f, -0.5f, -0.5f)
+}
+
+// Give distant nodes a little more room under the crosshair, without selecting
+// the node at the editor's own eye position or one behind a wall.
+internal fun pickNode(eye: Location, points: List<Vec3>, visible: Set<Vec3>, limit: Double): Int? {
+    val direction = eye.direction
+    var best = limit
+    var hit: Int? = null
+    for ((i, point) in points.withIndex()) {
+        // A cube center is reconstructed from its two endpoints and can differ
+        // from the captured position by a few floating point units.
+        if (
+            point !in visible &&
+                visible.none {
+                    it.x == point.x && it.y == point.y && kotlin.math.abs(it.z - point.z) < 1e-7
+                }
+        )
+            continue
+        val offset = org.bukkit.util.Vector(point.x - eye.x, point.y - eye.y, point.z - eye.z)
+        val depth = direction.dot(offset)
+        if (depth < 0.35 || depth >= best) continue
+        val radius = 0.32 + depth * 0.012
+        if (offset.lengthSquared() - depth * depth <= radius * radius) {
+            best = depth
+            hit = i
+        }
+    }
+    return hit
 }

@@ -50,6 +50,7 @@ internal class Session(
     val view: RouteView,
     val messages: Messages,
 ) {
+    var tools: EditorHotbar? = null
     var camera: CameraPreview? = null
 
     fun stopCamera() {
@@ -121,6 +122,14 @@ internal class Cinematics(
                             continue
                         }
                         try {
+                            val tools =
+                                s.tools
+                                    ?: EditorHotbar(s.player, s.messages).also {
+                                        it.install()
+                                        s.tools = it
+                                    }
+                            val input = tools.tick()
+                            if (input != null && s.camera == null) use(s, input)
                             val camera = s.camera
                             if (camera != null) {
                                 when (camera.tick(System.nanoTime())) {
@@ -182,6 +191,23 @@ internal class Cinematics(
                 Session(p, WorldRoute(target), RouteView(plugin, p, text), text)
             }
         action(session, args.toList())
+    }
+
+    private fun use(s: Session, tool: Tool) {
+        val editor = s.editor
+        val hit = if (tool == Tool.SELECT) s.view.pick(editor) else null
+        val command = tool.command(editor.draft.nodes.size, editor.selected, hit)
+        if (command != null) action(s, command)
+        else
+            s.tell(
+                when (tool) {
+                    Tool.SELECT -> "aim"
+                    Tool.PLAY -> "needTwo"
+                    Tool.PREVIOUS,
+                    Tool.NEXT -> "needPoint"
+                    else -> "needSelection"
+                }
+            )
     }
 
     private fun action(s: Session, args: List<String>) {
@@ -260,6 +286,7 @@ internal class Cinematics(
             when (args.first()) {
                 "save" -> s.tell("saved", args[1])
                 "load" -> s.tell("loaded", args[1])
+                "select" -> s.tell("picked", args[1])
                 else ->
                     if (editor.draft.nodes.size == 1) s.tell("single")
                     else
@@ -280,8 +307,12 @@ internal class Cinematics(
 
     private fun exit(player: Player) {
         val session = sessions.remove(player.uniqueId) ?: return
-        session.stopCamera()
-        session.view.close()
+        try {
+            session.stopCamera()
+            session.view.close()
+        } finally {
+            session.tools?.close()
+        }
         if (player.isOnline) session.tell("closed")
     }
 
@@ -335,9 +366,35 @@ internal class Cinematics(
             event.isCancelled = true
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOWEST)
     fun interact(event: PlayerInteractEvent) {
-        if (sessions[event.player.uniqueId]?.camera != null) event.isCancelled = true
+        val session = sessions[event.player.uniqueId] ?: return
+        if (event.action == org.bukkit.event.block.Action.PHYSICAL) return
+        event.isCancelled = true
+        if (
+            event.action == org.bukkit.event.block.Action.LEFT_CLICK_BLOCK && session.camera == null
+        )
+            use(session, Tool.SELECT)
+    }
+
+    @EventHandler
+    fun entity(event: PlayerInteractEntityEvent) {
+        if (event.player.uniqueId in sessions) event.isCancelled = true
+    }
+
+    @EventHandler
+    fun drop(event: PlayerDropItemEvent) {
+        if (event.player.uniqueId in sessions) event.isCancelled = true
+    }
+
+    @EventHandler
+    fun inventory(event: org.bukkit.event.inventory.InventoryClickEvent) {
+        if (event.whoClicked.uniqueId in sessions) event.isCancelled = true
+    }
+
+    @EventHandler
+    fun drag(event: org.bukkit.event.inventory.InventoryDragEvent) {
+        if (event.whoClicked.uniqueId in sessions) event.isCancelled = true
     }
 
     @EventHandler fun change(event: PlayerChangedWorldEvent) = exit(event.player)

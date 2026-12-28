@@ -80,7 +80,10 @@ if (providers.gradleProperty("cinematicLibrary").isPresent) {
     kotlin.sourceSets.main { kotlin.srcDir("src/cinematic/kotlin") }
     kotlin.sourceSets.test { kotlin.srcDir("src/cinematicTest/kotlin") }
     sourceSets.main { resources.srcDir("src/cinematic/resources") }
-    dependencies { implementation("gg.grounds:cinematic-editor:0.1.0-SNAPSHOT") }
+    dependencies {
+        implementation("gg.grounds:cinematic-editor:0.1.0-SNAPSHOT")
+        compileOnly("io.netty:netty-transport:4.2.20.Final")
+    }
     tasks.withType<ProcessResources>().configureEach {
         val cineCommand = "commands:\n  cine:\n    permission: grounds.scene.edit\n    usage: /cine"
         inputs.property("cinematicCommand", cineCommand)

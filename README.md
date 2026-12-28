@@ -33,6 +33,23 @@ The resulting `paper/build/libs/plugin-scene-editor-paper.jar` contains the shar
 
 Routes live in `<world>/cinematics/<name>.json` alongside the scene. The plugin uses the same version 1 file format as the Minestom demo. This build handles world-local authoring only. Map publication and quest or NPC triggers are separate integrations.
 
+### Editing with the Paper hotbar
+
+Left-click a visible node with any tool to select it. Aim for the cube. The closest node under the crosshair wins and solid blocks obstruct selection. Right-click to use a tool.
+
+| Slot | Action                                                    |
+| ---- | --------------------------------------------------------- |
+| 1    | Add a point at eye level                                  |
+| 2    | Select the node under the crosshair                       |
+| 3    | Move the selected point to your view                      |
+| 4    | Set the selected point’s target to your eye position      |
+| 5    | Edit timing and easing                                    |
+| 6, 7 | Select the previous or next point                         |
+| 8    | Start a plain camera flight                               |
+| 9    | Open the editor menu, including effects and route preview |
+
+The Paper 26.4.1 adapter uses a private client hotbar. Inventory edits and drops are blocked during editing. Save and run `/cine exit` to return to building with your original items and slot.
+
 ### Camera preview on Paper 26.4.1
 
 The camera uses Mojang-mapped client packets and a private display. Verify the adapter when updating Paper. Stand close enough to keep the route in your tracked area. If tracking or terrain becomes unavailable, the flight ends. Your server game mode and inventory stay unchanged. Normal HUD elements and route displays disappear during playback. Client notifications, chat and debug overlays may remain visible.
