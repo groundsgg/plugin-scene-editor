@@ -279,11 +279,26 @@ class BukkitPreviewEntityFactory(
         var nextVariation = start + 20000
         var inside = false
         var lastGreeting = Long.MIN_VALUE
+        var directed = false
         var pendingSound = true
         return advance@{
             if (!viewer.isOnline || viewer.world.uid != worldId) return@advance
             val loc = viewer.location
             if (loc.world?.uid != worldId) return@advance
+            val control =
+                gg.grounds.scene.editor.paper.cinematic.WorldPerformances.get(
+                    worldId,
+                    descriptor.elementId,
+                )
+            if (control != null && control.apply(displays)) {
+                directed = true
+                return@advance
+            }
+            if (directed) {
+                displays.forEach { it.teleport(location(viewer.world, descriptor)) }
+                lastMatrices.fill(null)
+                directed = false
+            }
             val now = clock()
             val anchor = descriptor.transform.position
             val dx = loc.x - anchor.x

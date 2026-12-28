@@ -45,6 +45,161 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
     private val buttons = mutableListOf<ActionButton>()
     private val inputs = mutableListOf<DialogInput>()
 
+    private fun choices(key: String, values: List<String>) {
+        inputs +=
+            DialogInput.singleOption(
+                key,
+                250,
+                values.mapIndexed { i, v -> OptionEntry.create(v, Component.text(v), i == 0) },
+                Component.text(text[key]),
+                true,
+            )
+    }
+
+    fun actors() {
+        val roles = s.editor.draft.stage.actors
+        field("actorId", if (roles.isEmpty()) "guard" else "actor_${roles.size+1}")
+        choices("actorModel", stockRoles + actorModels.keys.sorted())
+        button("actorCreate") {
+            listOf(
+                "actor",
+                it.getText("actorId").orEmpty(),
+                "add",
+                "model",
+                it.getText("actorModel").orEmpty(),
+            )
+        }
+        val npcIds = s.npcs.map { it.id.value } + taggedCast(s.player).keys
+        if (npcIds.isNotEmpty()) {
+            choices("actorNpc", npcIds)
+            button("actorCopy") {
+                listOf(
+                    "actor",
+                    it.getText("actorId").orEmpty(),
+                    "add",
+                    "template",
+                    it.getText("actorNpc").orEmpty(),
+                )
+            }
+            if (
+                s.player.hasPermission(SAVE) &&
+                    s.player.hasPermission("grounds.scene.cinematic.world")
+            )
+                button("actorWorld") {
+                    listOf(
+                        "actor",
+                        it.getText("actorId").orEmpty(),
+                        "add",
+                        "world",
+                        it.getText("actorNpc").orEmpty(),
+                    )
+                }
+        }
+        for (a in roles) button("actors", "${a.id} · ${a.points.size}") { listOf("actor", a.id) }
+        button("back") { listOf("menu") }
+        dialog(text["actors"])
+    }
+
+    fun role(a: Actor, tab: String = "main") {
+        val prefix = listOf("actor", a.id)
+        val clips =
+            runCatching { actorModel(a, s.npcs)?.lengths() ?: guardClips }.getOrNull().orEmpty()
+        fun DialogResponseView.value(key: String) = getText(key).orEmpty()
+        when (tab) {
+            "main" -> {
+                field("actorId", a.id)
+                button("actorRename") { prefix + listOf("rename", it.value("actorId")) }
+                for (key in listOf("route", "animation", "gaze")) {
+                    if (key != "animation" || clips.isNotEmpty())
+                        button("actor_$key") { prefix + key }
+                }
+                button("actorRemove") { prefix + "remove" }
+                if (s.editor.draft.flight != null) button("camera") { listOf("camera") }
+                button("back") { listOf("actor") }
+            }
+            "route" -> {
+                field("speed", "2.0")
+                field("hold", "0")
+                option(
+                    "actorMode",
+                    listOf("WALK", "RUN", "SNEAK", "FLY", "CUT") +
+                        if (clips.isNotEmpty()) listOf("CUSTOM") else emptyList(),
+                    "WALK",
+                )
+                if (clips.isNotEmpty()) choices("actorCustom", clips.keys.sorted())
+                choices("actorPointIndex", a.points.indices.reversed().map { (it + 1).toString() })
+                fun leg(view: DialogResponseView) =
+                    listOf(
+                        view.value("speed"),
+                        view.value("hold"),
+                        view.value("actorMode"),
+                        view.value("actorCustom"),
+                    )
+                button("actorPoint") { prefix + "point" + leg(it) }
+                button("actorMove") { prefix + listOf("move", it.value("actorPointIndex")) }
+                button("actorLeg") { prefix + listOf("leg", it.value("actorPointIndex")) + leg(it) }
+                if (a.points.size > 1) button("actorPop") { prefix + "pop" }
+            }
+            "animation" -> {
+                require(clips.isNotEmpty())
+                choices("actorClip", clips.keys.sorted())
+                field("actorStart", a.clips.lastOrNull()?.start?.toString() ?: a.end.toString())
+                field("actorDuration", "1.0")
+                field("actorRate", "1.0")
+                option("actorLoop", listOf("once", "repeatClip"), "once")
+                button("actorAnimate") {
+                    prefix +
+                        listOf(
+                            "clip",
+                            it.value("actorClip"),
+                            it.value("actorStart"),
+                            it.value("actorDuration"),
+                            (it.value("actorLoop") == "repeatClip").toString(),
+                            it.value("actorRate"),
+                        )
+                }
+                button("actorClearClips") { prefix + listOf("clear", "clips") }
+            }
+            "gaze" -> {
+                field("actorStart", a.end.toString())
+                field("actorDuration", "0.5")
+                val anchors =
+                    listOf("head", "body", "feet") +
+                        runCatching { actorModel(a, s.npcs)?.bones?.map { it.id }.orEmpty() }
+                            .getOrDefault(emptyList())
+                choices("actorAnchor", anchors.distinct())
+                choices(
+                    "actorLookAt",
+                    listOf("camera", "player", "recorded") +
+                        s.editor.draft.stage.actors.map { it.id }.filter { it != a.id },
+                )
+                button("actorFocus") {
+                    prefix +
+                        listOf(
+                            "focus",
+                            it.value("actorStart"),
+                            it.value("actorDuration"),
+                            it.value("actorAnchor"),
+                        )
+                }
+                button("actorLook") {
+                    prefix +
+                        listOf(
+                            "look",
+                            it.value("actorStart"),
+                            it.value("actorLookAt"),
+                            it.value("actorAnchor"),
+                            it.value("actorDuration"),
+                        )
+                }
+                button("actorClearFocus") { prefix + listOf("clear", "focus") }
+                button("actorClearLook") { prefix + listOf("clear", "look") }
+            }
+        }
+        if (tab != "main") button("back") { prefix }
+        dialog(text["actorTitle", a.id, a.points.size, a.clips.size])
+    }
+
     private fun button(
         key: String,
         label: String = text[key],
@@ -101,6 +256,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 field("name", editor.name ?: "intro")
                 button("add") { listOf("add") }
                 button("overview") { listOf("overview") }
+                button("actors") { listOf("actor") }
                 if (count > 0) {
                     button("previous") {
                         listOf("select", (((i ?: 0) + count - 1) % count + 1).toString())

@@ -105,7 +105,7 @@ internal class RouteView(
             world.isChunkLoaded(location.blockX shr 4, location.blockZ shr 4)
 
     private fun geometry(draft: CameraDraft, index: Int?): List<RoutePart> {
-        val route = routeGeometry(draft, index)
+        val route = routeGeometry(draft, index) + actorGeometry(draft.stage)
         val handle = axes ?: return route
         if (index == null) return route
         val p = handle.origin(draft.nodes[index].point)

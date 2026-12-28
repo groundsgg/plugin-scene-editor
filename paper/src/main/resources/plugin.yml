@@ -46,6 +46,9 @@ permissions:
     description: Redo scene edits
   grounds.scene.tool.give:
     description: Receive the scene editor tool
+  grounds.scene.cinematic.world:
+    description: Control shared NPCs during a cinematic preview
+    default: op
   grounds.scene.save:
     description: Save scene changes to the current build world
   grounds.scene.recovery:

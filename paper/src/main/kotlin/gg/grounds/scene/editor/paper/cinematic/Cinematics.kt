@@ -51,6 +51,7 @@ internal class Session(
     val view: RouteView,
     val messages: Messages,
 ) {
+    var npcs: List<gg.grounds.scene.format.Npc> = emptyList()
     var tools: EditorHotbar? = null
     var drag: AxisDrag? = null
     var showingAxes: Handle? = null
@@ -77,10 +78,13 @@ internal class Session(
         player.sendActionBar(Component.text(messages.get(key, *values)))
 }
 
-internal fun JavaPlugin.installCinematics(): AutoCloseable = Cinematics(this).also { it.register() }
+internal fun JavaPlugin.installCinematics(
+    service: gg.grounds.scene.editor.session.EditorSessionService
+): AutoCloseable = Cinematics(this, service).also { it.register() }
 
 internal class Cinematics(
     private val plugin: JavaPlugin,
+    private val service: gg.grounds.scene.editor.session.EditorSessionService? = null,
     private val resolver: gg.grounds.scene.editor.paper.command.SceneWorldResolver =
         PaperSessionResolver(),
 ) : Listener, AutoCloseable {
@@ -101,6 +105,7 @@ internal class Cinematics(
                 if (args.size == 1)
                     listOf(
                             "menu",
+                            "actor",
                             "add",
                             "play",
                             "camera",
@@ -311,6 +316,14 @@ internal class Cinematics(
                 require(point in 1..editor.draft.nodes.size)
             }
             s.stopCamera()
+            s.npcs =
+                service
+                    ?.previewSnapshot(s.player.world.uid)
+                    ?.document
+                    ?.elements
+                    ?.filterIsInstance<gg.grounds.scene.format.Npc>()
+                    ?.filter { it.visible }
+                    .orEmpty()
             when (val op = args.firstOrNull()) {
                 null,
                 "menu",
@@ -449,6 +462,16 @@ internal class Cinematics(
                     }
                     return
                 }
+                "actor" -> {
+                    val nonce = s.generation
+                    val menu = RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
+                    try {
+                        editActor(s, args.drop(1), menu)
+                    } catch (_: IllegalArgumentException) {
+                        s.tell("actorInvalid")
+                    }
+                    return
+                }
                 "lenses" -> {
                     val nonce = s.generation
                     RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
@@ -516,6 +539,7 @@ internal class Cinematics(
                             s.player.uniqueId in packed,
                             target,
                             s.messages,
+                            s.npcs,
                         )
                     if (op == "jump") s.camera?.control("jump", args[1].toInt())
                     return

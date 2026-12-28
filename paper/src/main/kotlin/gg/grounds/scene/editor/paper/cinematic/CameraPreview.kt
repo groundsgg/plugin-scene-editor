@@ -128,6 +128,7 @@ internal class CameraPreview(
     packed: Boolean,
     target: LivingEntity? = null,
     private val messages: Messages = Messages(player.locale()),
+    npcs: List<gg.grounds.scene.format.Npc> = emptyList(),
 ) : AutoCloseable {
     private val cues = CuePlayer(player, plan, packed, filter)
     private val world = player.world
@@ -151,6 +152,28 @@ internal class CameraPreview(
     private var lastPose: Location? = null
     private var hintTicks = 0
     private var previousInput = player.currentInput
+
+    private val actors =
+        gg.grounds.cinematic.editor.ActorSession(
+            plan.stage,
+            { actor ->
+                PaperRole(
+                    plugin,
+                    player,
+                    actor,
+                    actorModel(actor, npcs),
+                    npcs.firstOrNull {
+                        actor.source != gg.grounds.cinematic.editor.ActorSource.MODEL &&
+                            it.id.value == actor.reference
+                    },
+                )
+            },
+            { _, anchor, _ ->
+                (if (anchor == "feet") player.location else player.eyeLocation).let {
+                    Vec3(it.x, it.y, it.z)
+                }
+            },
+        )
 
     fun control(op: String, point: Int? = null) {
         when (op) {
@@ -209,9 +232,10 @@ internal class CameraPreview(
         val elapsed = if (active) clock.tick(now) else clock.seconds
         val at =
             if (clock.paused && lastPose != null) requireNotNull(lastPose)
-            else plan.sample(elapsed, aim).location(world)
+            else plan.sample(elapsed, aim, actors).location(world)
         if (!player.isChunkSent(Chunk.getChunkKey(at.blockX shr 4, at.blockZ shr 4)))
             return State.UNAVAILABLE
+        actors.render(elapsed.coerceAtMost(plan.duration), Vec3(at.x, at.y, at.z))
         val camera =
             display
                 ?: world
@@ -261,7 +285,7 @@ internal class CameraPreview(
             try {
                 cues.close()
             } finally {
-                display?.remove()
+                actors.use { display?.remove() }
                 display = null
             }
         }

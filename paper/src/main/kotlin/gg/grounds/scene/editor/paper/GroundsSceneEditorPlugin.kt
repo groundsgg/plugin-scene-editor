@@ -17,7 +17,7 @@ open class GroundsSceneEditorPlugin : JavaPlugin() {
             val preview = gg.grounds.scene.editor.paper.modeltest.NpcPreviewGallery(this)
             npcPreview = preview
             preview.register()
-            cinematic = installCinematics()
+            cinematic = installCinematics(created.sessions)
         } catch (error: Throwable) {
             try {
                 npcPreview?.close()
