@@ -9,6 +9,7 @@ import gg.grounds.cinematic.editor.PreviewClock
 import java.util.UUID
 import org.bukkit.Chunk
 import org.bukkit.Location
+import org.bukkit.WeatherType
 import org.bukkit.World
 import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.Entity
@@ -54,6 +55,49 @@ private class ClientCamera(private val player: Player) {
         sendPacket.invoke(connection, packet)
     }
 
+    private val weatherEvents by lazy {
+        listOf("START_RAINING", "STOP_RAINING", "RAIN_LEVEL_CHANGE", "THUNDER_LEVEL_CHANGE").map {
+            event.getField(it).get(null)
+        }
+    }
+    private var raining: Boolean? = null
+    private var priorTime: Pair<Long, Boolean>? = null
+
+    private fun sky(rain: Float, thunder: Float) {
+        val wet = rain > 0f
+        if (raining != wet) {
+            raining = wet
+            send(change.newInstance(weatherEvents[if (wet) 0 else 1], 0f))
+        }
+        send(change.newInstance(weatherEvents[2], rain))
+        send(change.newInstance(weatherEvents[3], thunder))
+    }
+
+    fun environment(state: gg.grounds.cinematic.editor.Environment) {
+        // A backwards seek may land before the first key on either track.
+        if (state.timeOfDay == null) restoreTime()
+        else {
+            if (priorTime == null)
+                priorTime = player.playerTimeOffset to player.isPlayerTimeRelative
+            player.setPlayerTime(requireNotNull(state.timeOfDay).toLong(), false)
+        }
+        val rain = state.rain
+        if (rain == null) restoreSky() else sky(rain, requireNotNull(state.thunder))
+    }
+
+    private fun restoreTime() {
+        priorTime?.let { (offset, relative) -> player.setPlayerTime(offset, relative) }
+        priorTime = null
+    }
+
+    private fun restoreSky() {
+        if (raining == null) return
+        val wet =
+            player.playerWeather?.let { it == WeatherType.DOWNFALL } ?: player.world.hasStorm()
+        sky(if (wet) 1f else 0f, if (wet && player.world.isThundering) 1f else 0f)
+        raining = null
+    }
+
     fun enter(display: Entity) {
         val target = display.javaClass.getMethod("getHandle").invoke(display)
         send(change.newInstance(mode, 3f))
@@ -62,9 +106,17 @@ private class ClientCamera(private val player: Player) {
 
     @Suppress("DEPRECATION")
     fun restore() {
-        send(camera.newInstance(handle))
-        send(change.newInstance(mode, player.gameMode.value.toFloat()))
-        abilities.invoke(handle)
+        try {
+            send(camera.newInstance(handle))
+            send(change.newInstance(mode, player.gameMode.value.toFloat()))
+            abilities.invoke(handle)
+        } finally {
+            try {
+                restoreTime()
+            } finally {
+                restoreSky()
+            }
+        }
     }
 }
 
@@ -181,6 +233,7 @@ internal class CameraPreview(
             view.enter(camera)
             clock.tick(now)
         }
+        if (plan.hasEnvironment) client?.environment(plan.environment(elapsed))
         val snap =
             if (seekPending) {
                 cues.seek(elapsed)

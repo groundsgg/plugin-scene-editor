@@ -118,6 +118,7 @@ internal class Cinematics(
                             "focus",
                             "timeline",
                             "effects",
+                            "scene",
                             "properties",
                             "load",
                             "save",
@@ -328,6 +329,7 @@ internal class Cinematics(
                 "timeline",
                 "cue",
                 "effects",
+                "scene",
                 "timing" -> {
                     val index = if (args.size == 1) editor.selected ?: 0 else args[1].toInt() - 1
                     require(index in editor.draft.nodes.indices)
@@ -337,6 +339,7 @@ internal class Cinematics(
                         "timeline" -> menu.timeline(index)
                         "cue" -> menu.cue(index)
                         "effects" -> menu.effects(index)
+                        "scene" -> menu.scene(index)
                         else -> {
                             s.route.edit(listOf("select", (index + 1).toString()), s::capture)
                             s.view.changed()
@@ -361,25 +364,41 @@ internal class Cinematics(
                     action(s, listOf("timeline", args[1]))
                     return
                 }
+                "applyScene" -> {
+                    require(args.size == 7)
+                    val index = args[1].toInt() - 1
+                    val node = requireNotNull(editor.draft.nodes.getOrNull(index))
+                    editor.timeline(
+                        index,
+                        node.cue.copy(scene = sceneSettings(args.drop(2))),
+                        node.outgoing.cut,
+                    )
+                    s.view.changed()
+                    action(s, listOf("timeline", args[1]))
+                    return
+                }
+                "cueScene",
                 "cueFx",
                 "applyCue" -> {
                     require(args.size == 6)
                     val index = args[1].toInt() - 1
+                    val node = requireNotNull(editor.draft.nodes.getOrNull(index))
                     val cue =
-                        Cue(
-                            args[2].trim(),
-                            CueSound.valueOf(args[3]),
-                            Grade.valueOf(args[4]),
-                            Transition.valueOf(args[5]),
-                            requireNotNull(editor.draft.nodes.getOrNull(index)).cue.effects,
+                        node.cue.copy(
+                            caption = args[2].trim(),
+                            sound = CueSound.valueOf(args[3]),
+                            grade = Grade.valueOf(args[4]),
+                            transition = Transition.valueOf(args[5]),
                         )
-                    editor.timeline(
-                        index,
-                        cue,
-                        requireNotNull(editor.draft.nodes.getOrNull(index)).outgoing.cut,
-                    )
+                    editor.timeline(index, cue, node.outgoing.cut)
                     s.view.changed()
-                    action(s, listOf(if (op == "cueFx") "effects" else "timeline", args[1]))
+                    val next =
+                        when (op) {
+                            "cueFx" -> "effects"
+                            "cueScene" -> "scene"
+                            else -> "timeline"
+                        }
+                    action(s, listOf(next, args[1]))
                     return
                 }
                 "focus" -> {
@@ -666,4 +685,23 @@ internal class Cinematics(
             .filter { it.route.target.worldId == event.world.uid }
             .forEach { exit(it.player) }
     }
+}
+
+internal fun sceneSettings(fields: List<String>): SceneCue? {
+    require(fields.size == 5)
+    val (time, sky, intensity, duration, marker) = fields
+    val shake = intensity.takeIf { it.isNotBlank() }?.replace(',', '.')?.toDouble()
+    val scene =
+        SceneCue(
+            time.takeIf { it.isNotBlank() }?.toInt(),
+            when (sky) {
+                "KEEP" -> null
+                "SUN" -> Sky.CLEAR
+                else -> Sky.valueOf(sky)
+            },
+            shake,
+            if (shake == null || duration.isBlank()) 1.0 else duration.replace(',', '.').toDouble(),
+            marker.takeIf { it.isNotBlank() },
+        )
+    return scene.takeUnless { it == SceneCue() }
 }

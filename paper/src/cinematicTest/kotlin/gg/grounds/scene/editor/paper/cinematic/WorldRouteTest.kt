@@ -183,4 +183,26 @@ class WorldRouteTest {
         a.command("load pan")
         assertNull(a.editor.draft.pan)
     }
+
+    @Test
+    fun sceneSettingsSurviveSaveAndExport() {
+        val route = WorldRoute(world())
+        route.command("add")
+        route.command("add", 5.0)
+        val scene = sceneSettings(listOf("23000", "THUNDER", "2,5", "1,5", "demo:storm"))
+        assertEquals(SceneCue(23000, Sky.THUNDER, 2.5, 1.5, "demo:storm"), scene)
+        route.editor.timeline(0, Cue(scene = scene), false)
+        route.command("save storm")
+        val restored = WorldRoute(world())
+        restored.command("load storm")
+        restored.assets.export("show", restored.editor.draft)
+        val plan = restored.assets.load("show")
+        assertEquals(1f, plan.environment(0.0).thunder)
+        assertEquals(23000.0, plan.environment(0.0).timeOfDay)
+        assertEquals(scene, restored.editor.draft.nodes.first().cue.scene)
+        assertNull(sceneSettings(listOf("", "KEEP", "", "1", "")))
+        assertThrows(IllegalArgumentException::class.java) {
+            sceneSettings(listOf("", "SUN", "12", "1", ""))
+        }
+    }
 }

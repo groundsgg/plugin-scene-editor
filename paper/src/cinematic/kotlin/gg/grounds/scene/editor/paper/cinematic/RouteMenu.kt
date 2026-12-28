@@ -144,6 +144,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
             val marks = buildList {
                 if (cue.caption.isNotEmpty()) add("T")
                 if (cue.sound != CueSound.NONE) add("S")
+                if (cue.scene != null) add(text["sceneMark"])
                 if (
                     cue.grade != Grade.KEEP ||
                         cue.transition != Transition.NONE ||
@@ -154,6 +155,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
             val hint =
                 listOf(
                         cue.caption,
+                        cue.scene?.event.orEmpty(),
                         text["sound"] + " · " + text[cue.sound.name],
                         text["grade"] + " · " + text[cue.grade.name],
                         text["transition"] + " · " + text[cue.transition.name],
@@ -223,6 +225,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 view.getText("transition").orEmpty(),
             )
         button("applyCue") { values(it, "applyCue") }
+        button("editScene", hint = text["editSceneHint"]) { values(it, "cueScene") }
         button("editFx", hint = text["editFxHint"]) { values(it, "cueFx") }
         if (draft.flight != null)
             button("jumpPoint", hint = text["previewControls"]) {
@@ -230,6 +233,40 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
             }
         button("back") { listOf("timeline", (index + 1).toString()) }
         dialog(text["cueTitle", index + 1, draft.flight?.arrivals?.get(index) ?: 0.0])
+    }
+
+    fun scene(index: Int) {
+        val scene = s.editor.draft.nodes[index].cue.scene
+        field("timeOfDay", scene?.timeOfDay?.toString().orEmpty())
+        option(
+            "sky",
+            listOf("KEEP", "SUN", "RAIN", "THUNDER"),
+            when (scene?.weather) {
+                null -> "KEEP"
+                Sky.CLEAR -> "SUN"
+                else -> scene.weather!!.name
+            },
+        )
+        field("shake", scene?.shake?.toString().orEmpty())
+        field("shakeSeconds", scene?.shakeSeconds?.toString() ?: "1")
+        inputs +=
+            DialogInput.text(
+                "marker",
+                250,
+                Component.text(text["marker"]),
+                true,
+                scene?.event.orEmpty(),
+                129,
+                null,
+            )
+        button("applyCue") { view ->
+            listOf("applyScene", (index + 1).toString()) +
+                listOf("timeOfDay", "sky", "shake", "shakeSeconds", "marker").map {
+                    view.getText(it).orEmpty().trim()
+                }
+        }
+        button("back") { listOf("cue", (index + 1).toString()) }
+        dialog(text["sceneTitle", index + 1])
     }
 
     fun effects(index: Int) {
