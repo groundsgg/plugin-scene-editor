@@ -96,7 +96,9 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                     button("next") { listOf("select", (((i ?: -1) + 1) % count + 1).toString()) }
                 }
                 if (i != null) {
-                    for (key in listOf("move", "target", "insert", "delete")) button(key) {
+                    button("move") { listOf("move", (i + 1).toString()) }
+                    button("focus") { listOf("focus") }
+                    for (key in listOf("insert", "delete")) button(key) {
                         listOf(key, (i + 1).toString())
                     }
                     button("properties") { listOf("properties") }
@@ -113,6 +115,25 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 text["title", i?.plus(1)?.toString() ?: "–", count]
             }
         dialog(title)
+    }
+
+    fun focus(index: Int) {
+        val count = s.editor.draft.nodes.size
+        button("editTarget") { listOf("targetAxes") }
+        button("targetHere") { listOf("target", (index + 1).toString()) }
+        if (count > 1) {
+            field("fromPoint", "1")
+            field("toPoint", count.toString())
+            button("copyTarget") {
+                listOf(
+                    "shareTarget",
+                    it.getText("fromPoint").orEmpty(),
+                    it.getText("toPoint").orEmpty(),
+                )
+            }
+        }
+        button("back") { listOf("menu") }
+        dialog(text["targetTitle", index + 1])
     }
 
     fun camera(packed: Boolean) {

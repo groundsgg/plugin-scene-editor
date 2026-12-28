@@ -48,8 +48,8 @@ internal fun Tool.command(count: Int, selected: Int?, hit: Int?): List<String>? 
 // controls on the connection thread. The editor consumes input on the server tick.
 internal class EditorHotbar(private val player: Player, messages: Messages) :
     ChannelDuplexHandler(), AutoCloseable {
-    private val handle = player.javaClass.getMethod("getHandle").invoke(player)
-    private val listener = handle.javaClass.getField("connection").get(handle)
+    private val playerHandle = player.javaClass.getMethod("getHandle").invoke(player)
+    private val listener = playerHandle.javaClass.getField("connection").get(playerHandle)
     private val connection = listener.javaClass.getField("connection").get(listener)
     private val pipeline =
         (connection.javaClass.getField("channel").get(connection) as Channel).pipeline()
@@ -88,8 +88,18 @@ internal class EditorHotbar(private val player: Player, messages: Messages) :
     private val sequence = AtomicInteger(-1)
     private val pending = AtomicInteger(-1)
     @Volatile private var selected = player.inventory.heldItemSlot
-    val moving: Boolean
-        get() = selected == Tool.MOVE.ordinal
+    val handle: Handle?
+        get() =
+            when (selected) {
+                Tool.MOVE.ordinal -> Handle.CAMERA
+                Tool.TARGET.ordinal -> Handle.TARGET
+                else -> null
+            }
+
+    fun selectTarget() {
+        selected = Tool.TARGET.ordinal
+        send.invoke(listener, held.newInstance(selected))
+    }
 
     private var cooldown = 0
 

@@ -26,6 +26,28 @@ class AxisDragTest {
     }
 
     @Test
+    fun draggingTargetDoesNotMoveCameraAndCanBeUndone(@TempDir dir: Path) {
+        val editor = RouteEditor(DraftFiles(dir))
+        val camera = Axis.X.shift(point, 2.0)
+        editor.edit(listOf("add")) { Point(camera, point) }
+        editor.properties(0, 3.0, 1.0, Easing.SMOOTHSTEP)
+        val before = editor.draft
+        val drag = AxisDrag(before, 0, Axis.X, 1.5, Handle.TARGET)
+        assertTrue(drag.update(eye(2.5)))
+        assertFalse(drag.update(eye(3.5)))
+        assertSame(before, editor.draft)
+        drag.commit(editor)
+        assertEquals(
+            Point(camera, Axis.X.shift(point, 1.0), 1.0),
+            editor.draft.nodes.single().point,
+        )
+        assertEquals(before.nodes.single().outgoing, editor.draft.nodes.single().outgoing)
+        assertEquals(0, editor.selected)
+        editor.edit(listOf("undo")) { error("unexpected capture") }
+        assertEquals(before.nodes, editor.draft.nodes)
+    }
+
+    @Test
     fun previewLeavesDraftIntactAndOneUndoRestoresTimingAndAim(@TempDir dir: Path) {
         val editor = RouteEditor(DraftFiles(dir))
         val target = Vec3(1.0, 67.0, 15.0)

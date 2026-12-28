@@ -52,7 +52,7 @@ internal class Session(
 ) {
     var tools: EditorHotbar? = null
     var drag: AxisDrag? = null
-    var showingAxes = false
+    var showingAxes: Handle? = null
     var camera: CameraPreview? = null
 
     fun stopCamera() {
@@ -105,6 +105,7 @@ internal class Cinematics(
                             "camera",
                             "stop",
                             "select",
+                            "focus",
                             "properties",
                             "load",
                             "save",
@@ -130,7 +131,7 @@ internal class Cinematics(
                                         it.install()
                                         s.tools = it
                                     }
-                            if (!tools.moving && s.drag != null) cancelDrag(s)
+                            if (s.drag != null && s.drag?.handle != tools.handle) cancelDrag(s)
                             val input = tools.tick()
                             if (input != null && s.camera == null) use(s, input)
                             val camera = s.camera
@@ -145,12 +146,15 @@ internal class Cinematics(
                                 }
                             } else if (s.player.ticksLived % 2 == 0) {
                                 val axes =
-                                    tools.moving && s.editor.visible && s.editor.selected != null
+                                    tools.handle?.takeIf {
+                                        s.editor.visible && s.editor.selected != null
+                                    }
                                 val drag = s.drag
                                 if (drag != null) {
                                     if (!drag.update(s.player.eyeLocation)) s.tell("axisInvalid")
                                     else s.tell("dragging", drag.axis.name, drag.amount)
-                                } else if (axes && !s.showingAxes) s.tell("axes")
+                                } else if (axes != null && axes != s.showingAxes)
+                                    s.tell(if (axes == Handle.TARGET) "targetAxes" else "axes")
                                 s.showingAxes = axes
                                 s.view.tick(s.editor, axes, drag)
                             }
@@ -226,14 +230,20 @@ internal class Cinematics(
                 drag.commit(s.editor)
                 s.drag = null
                 s.view.changed()
-                s.tell("axisMoved", drag.index + 1, drag.axis.name, drag.amount)
+                s.tell(
+                    if (drag.handle == Handle.TARGET) "aimMoved" else "axisMoved",
+                    drag.index + 1,
+                    drag.axis.name,
+                    drag.amount,
+                )
             } catch (_: IllegalArgumentException) {
                 s.tell("axisInvalid")
             }
             return
         }
-        if (tool == Tool.SELECT && s.tools?.moving == true) {
-            val grabbed = s.view.grab(s.editor)
+        val handle = s.tools?.handle
+        if (tool == Tool.SELECT && handle != null) {
+            val grabbed = s.view.grab(s.editor, handle)
             if (grabbed != null) {
                 s.generation++
                 s.drag = grabbed
@@ -242,7 +252,11 @@ internal class Cinematics(
         }
         val editor = s.editor
         val hit = if (tool == Tool.SELECT) s.view.pick(editor) else null
-        val command = tool.command(editor.draft.nodes.size, editor.selected, hit)
+        if (hit?.handle == Handle.TARGET) {
+            action(s, listOf(if (handle == Handle.TARGET) "focus" else "targetAxes"))
+            return
+        }
+        val command = tool.command(editor.draft.nodes.size, editor.selected, hit?.index)
         if (command != null) action(s, command)
         else
             s.tell(
@@ -276,6 +290,34 @@ internal class Cinematics(
                 }
                 "exit" -> {
                     exit(s.player)
+                    return
+                }
+                "focus" -> {
+                    val index = requireNotNull(editor.selected)
+                    val nonce = s.generation
+                    RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }.focus(index)
+                    return
+                }
+                "targetAxes" -> {
+                    requireNotNull(editor.selected)
+                    s.tools?.selectTarget()
+                    s.tell("targetAxes")
+                    return
+                }
+                "shareTarget" -> {
+                    require(args.size == 3)
+                    val source = requireNotNull(editor.selected)
+                    val first = args[1].trim().toInt()
+                    val last = args[2].trim().toInt()
+                    require(first in 1..last && last <= editor.draft.nodes.size)
+                    val before = editor.draft
+                    editor.aim((first - 1)..(last - 1), before.nodes[source].point.lookAt)
+                    if (before === editor.draft) {
+                        s.tell("sameTarget")
+                        return
+                    }
+                    s.view.changed()
+                    s.tell("sharedTarget", first, last)
                     return
                 }
                 "lenses" -> {

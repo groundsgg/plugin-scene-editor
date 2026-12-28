@@ -50,6 +50,8 @@ Left-click a visible node with any tool to select it. Aim for the cube. The clos
 
 Select a node and hold slot 3 to show the X (red), Y (green) and Z (blue) handles. Left-click a handle, aim along its axis, then left-click again to apply the move. Right-click or change slots to cancel. A side view works best. The route updates in steps of 0.05 blocks. The target and timing settings stay fixed. Use `/cine undo` to reverse the whole move. Outside a drag, right-clicking with slot 3 still moves the point to your current view.
 
+Left-click the gold look target or select slot 4 to move the target with the same axes. Right-clicking outside a drag sets the target at your eyes. Click the gold target again or open Look target from the editor menu to copy its coordinates to a range of points. Both endpoints are included. The range defaults to the whole route. The copy is a single undo step. Targets are fixed world coordinates and stay independent after copying.
+
 The Paper 26.4.1 adapter uses a private client hotbar. Inventory edits and drops are blocked during editing. Save and run `/cine exit` to return to building with your original items and slot.
 
 ### Camera preview on Paper 26.4.1

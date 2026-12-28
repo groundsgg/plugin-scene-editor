@@ -47,14 +47,23 @@ internal data class Projection(val along: Double, val depth: Double, val gap: Do
         depth < limit && along in 0.42..(Axis.LENGTH + 0.22) && gap < 0.16 + depth * 0.006
 }
 
+internal enum class Handle {
+    CAMERA,
+    TARGET;
+
+    fun origin(point: gg.grounds.cinematic.core.Point) =
+        if (this == TARGET) point.lookAt else point.position
+}
+
 internal class AxisDrag(
     private val original: CameraDraft,
     val index: Int,
     val axis: Axis,
     private val start: Double,
+    val handle: Handle = Handle.CAMERA,
 ) {
     private val node = original.nodes[index]
-    private val origin = node.point.position
+    private val origin = handle.origin(node.point)
     var preview = original
         private set
 
@@ -68,7 +77,11 @@ internal class AxisDrag(
         if (kotlin.math.abs(next) > 32.0) return false
         val nodes = original.nodes.toMutableList()
         try {
-            nodes[index] = node.copy(point = node.point.copy(position = axis.shift(origin, next)))
+            val moved = axis.shift(origin, next)
+            val point =
+                if (handle == Handle.TARGET) node.point.copy(lookAt = moved)
+                else node.point.copy(position = moved)
+            nodes[index] = node.copy(point = point)
             preview = CameraDraft(nodes)
         } catch (_: IllegalArgumentException) {
             return false
@@ -80,7 +93,8 @@ internal class AxisDrag(
     // Only the final pose enters the editor's undo history.
     fun commit(editor: RouteEditor) {
         require(editor.draft === original && editor.selected == index)
-        if (amount != 0.0)
-            editor.edit(listOf("move", (index + 1).toString())) { preview.nodes[index].point }
+        if (amount == 0.0) return
+        if (handle == Handle.TARGET) editor.aim(index..index, preview.nodes[index].point.lookAt)
+        else editor.edit(listOf("move", (index + 1).toString())) { preview.nodes[index].point }
     }
 }

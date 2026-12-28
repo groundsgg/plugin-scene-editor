@@ -20,7 +20,7 @@ internal class RouteView(
     private var parts = emptyList<RoutePart>()
     private val handles = mutableMapOf<Beam, Axis>()
     private var rendered: CameraDraft? = null
-    private var axes = false
+    private var axes: Handle? = null
     private var active: Axis? = null
     private var dirty = true
     private var last: Location? = null
@@ -40,10 +40,10 @@ internal class RouteView(
             ?.distance(eye.toVector()) ?: 48.0
     }
 
-    fun grab(editor: RouteEditor): AxisDrag? {
+    fun grab(editor: RouteEditor, handle: Handle): AxisDrag? {
         val index = editor.selected ?: return null
-        if (dirty || !axes || rendered !== editor.draft) return null
-        val origin = editor.draft.nodes[index].point.position
+        if (dirty || axes != handle || rendered !== editor.draft) return null
+        val origin = handle.origin(editor.draft.nodes[index].point)
         val eye = player.eyeLocation
         val limit = wallDistance()
         val (axis, hit) =
@@ -54,10 +54,12 @@ internal class RouteView(
                     if (hit.hits(limit)) axis to hit else null
                 }
                 .minByOrNull { it.second.gap } ?: return null
-        return AxisDrag(editor.draft, index, axis, hit.along)
+        return AxisDrag(editor.draft, index, axis, hit.along, handle)
     }
 
-    fun pick(editor: RouteEditor): Int? {
+    data class Hit(val index: Int, val handle: Handle)
+
+    fun pick(editor: RouteEditor): Hit? {
         if (dirty || !editor.visible) return null
         val eye = player.eyeLocation
         val limit = wallDistance()
@@ -68,7 +70,12 @@ internal class RouteView(
                 }
                 .map { it.key.center }
                 .toSet()
-        return pickNode(eye, editor.draft.nodes.map { it.point.position }, visible, limit)
+        val positions = editor.draft.nodes.map { it.point.position }.toMutableList()
+        val selected = editor.selected
+        if (selected != null) positions.add(editor.draft.nodes[selected].point.lookAt)
+        val hit = pickNode(eye, positions, visible, limit) ?: return null
+        return if (selected != null && hit == positions.lastIndex) Hit(selected, Handle.TARGET)
+        else Hit(hit, Handle.CAMERA)
     }
 
     fun play() {
@@ -99,8 +106,9 @@ internal class RouteView(
 
     private fun geometry(draft: CameraDraft, index: Int?): List<RoutePart> {
         val route = routeGeometry(draft, index)
-        if (!axes || index == null) return route
-        val p = draft.nodes[index].point.position
+        val handle = axes ?: return route
+        if (index == null) return route
+        val p = handle.origin(draft.nodes[index].point)
         for (axis in Axis.entries) {
             val end = axis.shift(p, Axis.LENGTH)
             val width = if (axis == active) 0.115 else 0.075
@@ -109,13 +117,20 @@ internal class RouteView(
                 axis
         }
         // Keep the vertical handle clear of the normal arrival-time label.
-        return handles.keys.toList() + route.filterNot { it is Label && it.kind == Kind.SELECTED }
+        return handles.keys.toList() +
+            route.filterNot {
+                it is Label &&
+                    (it.kind == Kind.SELECTED ||
+                        (handle == Handle.TARGET && it.kind == Kind.TARGET))
+            }
     }
 
-    fun tick(editor: RouteEditor, moving: Boolean = false, drag: AxisDrag? = null) {
+    fun tick(editor: RouteEditor, handle: Handle? = null, drag: AxisDrag? = null) {
         val viewer = player.location
         val draft = drag?.preview ?: editor.draft
-        val showAxes = moving && editor.visible && editor.selected != null && started == null
+        val showAxes = handle?.takeIf {
+            editor.visible && editor.selected != null && started == null
+        }
         val redraw = dirty || rendered !== draft || axes != showAxes || active != drag?.axis
         if (redraw) {
             handles.clear()
