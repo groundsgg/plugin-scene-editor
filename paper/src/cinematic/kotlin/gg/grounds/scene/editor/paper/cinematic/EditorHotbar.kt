@@ -87,7 +87,10 @@ internal class EditorHotbar(private val player: Player, messages: Messages) :
     private val dirty = AtomicBoolean(true)
     private val sequence = AtomicInteger(-1)
     private val pending = AtomicInteger(-1)
-    private var selected = player.inventory.heldItemSlot
+    @Volatile private var selected = player.inventory.heldItemSlot
+    val moving: Boolean
+        get() = selected == Tool.MOVE.ordinal
+
     private var cooldown = 0
 
     fun install() {

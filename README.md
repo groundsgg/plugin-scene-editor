@@ -48,6 +48,8 @@ Left-click a visible node with any tool to select it. Aim for the cube. The clos
 | 8    | Start a plain camera flight                               |
 | 9    | Open the editor menu, including effects and route preview |
 
+Select a node and hold slot 3 to show the X (red), Y (green) and Z (blue) handles. Left-click a handle, aim along its axis, then left-click again to apply the move. Right-click or change slots to cancel. A side view works best. The route updates in steps of 0.05 blocks. The target and timing settings stay fixed. Use `/cine undo` to reverse the whole move. Outside a drag, right-clicking with slot 3 still moves the point to your current view.
+
 The Paper 26.4.1 adapter uses a private client hotbar. Inventory edits and drops are blocked during editing. Save and run `/cine exit` to return to building with your original items and slot.
 
 ### Camera preview on Paper 26.4.1

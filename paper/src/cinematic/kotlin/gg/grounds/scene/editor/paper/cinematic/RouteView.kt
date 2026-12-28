@@ -18,6 +18,10 @@ internal class RouteView(
     private val world = player.world
     private val displays = mutableMapOf<RoutePart, Display>()
     private var parts = emptyList<RoutePart>()
+    private val handles = mutableMapOf<Beam, Axis>()
+    private var rendered: CameraDraft? = null
+    private var axes = false
+    private var active: Axis? = null
     private var dirty = true
     private var last: Location? = null
     private var marker: BlockDisplay? = null
@@ -28,13 +32,35 @@ internal class RouteView(
         stop()
     }
 
+    private fun wallDistance(): Double {
+        val eye = player.eyeLocation
+        return world
+            .rayTraceBlocks(eye, eye.direction, 48.0, org.bukkit.FluidCollisionMode.NEVER, true)
+            ?.hitPosition
+            ?.distance(eye.toVector()) ?: 48.0
+    }
+
+    fun grab(editor: RouteEditor): AxisDrag? {
+        val index = editor.selected ?: return null
+        if (dirty || !axes || rendered !== editor.draft) return null
+        val origin = editor.draft.nodes[index].point.position
+        val eye = player.eyeLocation
+        val limit = wallDistance()
+        val (axis, hit) =
+            handles.entries
+                .mapNotNull { (beam, axis) ->
+                    if (displays[beam]?.isTrackedBy(player) != true) return@mapNotNull null
+                    val hit = axis.project(eye, origin) ?: return@mapNotNull null
+                    if (hit.hits(limit)) axis to hit else null
+                }
+                .minByOrNull { it.second.gap } ?: return null
+        return AxisDrag(editor.draft, index, axis, hit.along)
+    }
+
     fun pick(editor: RouteEditor): Int? {
         if (dirty || !editor.visible) return null
         val eye = player.eyeLocation
-        val direction = eye.direction
-        val wall =
-            world.rayTraceBlocks(eye, direction, 48.0, org.bukkit.FluidCollisionMode.NEVER, true)
-        val limit = wall?.hitPosition?.distance(eye.toVector()) ?: 48.0
+        val limit = wallDistance()
         val visible =
             displays.entries
                 .filter { (part, entity) ->
@@ -59,6 +85,8 @@ internal class RouteView(
         stop()
         displays.values.forEach { it.remove() }
         displays.clear()
+        handles.clear()
+        rendered = null
         parts = emptyList()
         last = null
     }
@@ -69,32 +97,79 @@ internal class RouteView(
         location.distanceSquared(viewer) < 48 * 48 &&
             world.isChunkLoaded(location.blockX shr 4, location.blockZ shr 4)
 
-    fun tick(editor: RouteEditor) {
+    private fun geometry(draft: CameraDraft, index: Int?): List<RoutePart> {
+        val route = routeGeometry(draft, index)
+        if (!axes || index == null) return route
+        val p = draft.nodes[index].point.position
+        for (axis in Axis.entries) {
+            val end = axis.shift(p, Axis.LENGTH)
+            val width = if (axis == active) 0.115 else 0.075
+            handles[Beam(axis.shift(p, 0.25), end, width, Tint.GOLD_BLOCK)] = axis
+            handles[Beam(axis.shift(end, -0.13), axis.shift(end, 0.13), 0.26, Tint.GOLD_BLOCK)] =
+                axis
+        }
+        // Keep the vertical handle clear of the normal arrival-time label.
+        return handles.keys.toList() + route.filterNot { it is Label && it.kind == Kind.SELECTED }
+    }
+
+    fun tick(editor: RouteEditor, moving: Boolean = false, drag: AxisDrag? = null) {
         val viewer = player.location
-        if (dirty) {
-            close()
-            if (editor.visible) parts = routeGeometry(editor.draft, editor.selected)
+        val draft = drag?.preview ?: editor.draft
+        val showAxes = moving && editor.visible && editor.selected != null && started == null
+        val redraw = dirty || rendered !== draft || axes != showAxes || active != drag?.axis
+        if (redraw) {
+            handles.clear()
+            rendered = draft
+            axes = showAxes
+            active = drag?.axis
+            parts = if (editor.visible) geometry(draft, editor.selected) else emptyList()
             dirty = false
         }
         if (
-            last?.let { it.distanceSquared(viewer) >= 1.0 } != false ||
+            redraw ||
+                last?.let { it.distanceSquared(viewer) >= 1.0 } != false ||
                 displays.values.any { !it.isValid }
         ) {
             last = viewer
             val wanted =
                 parts
                     .filter { nearby(it.center.location(), viewer) }
-                    .sortedBy { it.center.location().distanceSquared(viewer) }
+                    .sortedBy {
+                        if (handles.containsKey(it)) -1.0
+                        else it.center.location().distanceSquared(viewer)
+                    }
                     .take(256)
                     .toSet()
-            displays.entries.removeIf { (key, value) ->
-                if (key in wanted && value.isValid) false
-                else {
-                    value.remove()
-                    true
+            // Reuse the private display entities during a drag. Stable geometry order
+            // keeps unrelated sections from jumping between different displays.
+            val reusable = ArrayDeque<BlockDisplay>()
+            try {
+                displays.entries.removeIf { (key, value) ->
+                    if (key in wanted && value.isValid) false
+                    else {
+                        if (redraw && value is BlockDisplay && value.isValid) reusable.add(value)
+                        else value.remove()
+                        true
+                    }
                 }
+                for (part in parts) if (part in wanted)
+                    displays.getOrPut(part) {
+                        if (part is Beam && reusable.isNotEmpty()) {
+                            val entity = reusable.first()
+                            configure(entity, part)
+                            if (
+                                entity.location.distanceSquared(part.center.location()) > 1e-12 &&
+                                    !entity.teleport(part.center.location())
+                            ) {
+                                entity.remove()
+                                reusable.removeFirst()
+                                spawn(part)
+                            } else reusable.removeFirst()
+                        } else spawn(part)
+                    }
+            } finally {
+                reusable.forEach { it.remove() }
             }
-            for (part in wanted) displays.getOrPut(part) { spawn(part) }
         }
         val start = started ?: return
         val elapsed = (System.nanoTime() - start) / 1e9
@@ -135,12 +210,19 @@ internal class RouteView(
         return entity
     }
 
+    private fun configure(entity: BlockDisplay, beam: Beam) {
+        val axis = handles[beam]
+        val material = axis?.material ?: Material.valueOf(beam.tint.name)
+        if (entity.block.material != material) entity.block = material.createBlockData()
+        entity.isGlowing = axis != null && axis == active
+        entity.setTransformationMatrix(beamMatrix(beam))
+    }
+
     private fun spawn(part: RoutePart): Display =
         when (part) {
             is Beam ->
                 display(part.center.location(), BlockDisplay::class.java) {
-                    it.block = Material.valueOf(part.tint.name).createBlockData()
-                    it.setTransformationMatrix(beamMatrix(part))
+                    configure(it, part)
                 }
             is Label ->
                 display(part.center.location().add(0.0, 0.32, 0.0), TextDisplay::class.java) {

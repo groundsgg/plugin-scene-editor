@@ -51,6 +51,8 @@ internal class Session(
     val messages: Messages,
 ) {
     var tools: EditorHotbar? = null
+    var drag: AxisDrag? = null
+    var showingAxes = false
     var camera: CameraPreview? = null
 
     fun stopCamera() {
@@ -128,6 +130,7 @@ internal class Cinematics(
                                         it.install()
                                         s.tools = it
                                     }
+                            if (!tools.moving && s.drag != null) cancelDrag(s)
                             val input = tools.tick()
                             if (input != null && s.camera == null) use(s, input)
                             val camera = s.camera
@@ -140,7 +143,17 @@ internal class Cinematics(
                                         s.tell("range")
                                     }
                                 }
-                            } else if (s.player.ticksLived % 2 == 0) s.view.tick(s.editor)
+                            } else if (s.player.ticksLived % 2 == 0) {
+                                val axes =
+                                    tools.moving && s.editor.visible && s.editor.selected != null
+                                val drag = s.drag
+                                if (drag != null) {
+                                    if (!drag.update(s.player.eyeLocation)) s.tell("axisInvalid")
+                                    else s.tell("dragging", drag.axis.name, drag.amount)
+                                } else if (axes && !s.showingAxes) s.tell("axes")
+                                s.showingAxes = axes
+                                s.view.tick(s.editor, axes, drag)
+                            }
                         } catch (error: Exception) {
                             exit(s.player)
                             s.tell("failed")
@@ -193,7 +206,40 @@ internal class Cinematics(
         action(session, args.toList())
     }
 
+    private fun cancelDrag(s: Session) {
+        s.drag = null
+        s.tell("axisCancelled")
+    }
+
     private fun use(s: Session, tool: Tool) {
+        val drag = s.drag
+        if (drag != null) {
+            if (tool != Tool.SELECT) {
+                cancelDrag(s)
+                return
+            }
+            if (!drag.update(s.player.eyeLocation)) {
+                s.tell("axisInvalid")
+                return
+            }
+            try {
+                drag.commit(s.editor)
+                s.drag = null
+                s.view.changed()
+                s.tell("axisMoved", drag.index + 1, drag.axis.name, drag.amount)
+            } catch (_: IllegalArgumentException) {
+                s.tell("axisInvalid")
+            }
+            return
+        }
+        if (tool == Tool.SELECT && s.tools?.moving == true) {
+            val grabbed = s.view.grab(s.editor)
+            if (grabbed != null) {
+                s.generation++
+                s.drag = grabbed
+                return
+            }
+        }
         val editor = s.editor
         val hit = if (tool == Tool.SELECT) s.view.pick(editor) else null
         val command = tool.command(editor.draft.nodes.size, editor.selected, hit)
@@ -214,6 +260,7 @@ internal class Cinematics(
         if (sessions[s.player.uniqueId] !== s || !valid(s)) return
         val editor = s.editor
         s.generation++
+        s.drag = null
         try {
             s.stopCamera()
             when (val op = args.firstOrNull()) {
