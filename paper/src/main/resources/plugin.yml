@@ -1,3 +1,4 @@
+---
 name: GroundsSceneEditor
 version: ${VERSION}
 main: gg.grounds.scene.editor.paper.GroundsSceneEditorPlugin
@@ -6,6 +7,10 @@ description: "Paper scene authoring for Grounds build servers"
 authors: ["grounds"]
 depend: [BuildSystem]
 commands:
+  cine:
+    description: Edit and preview cinematics in your build world
+    permission: grounds.scene.edit
+    usage: /cine
   npcpreview:
     description: Preview the installed NPC models, animations and sounds
     usage: "/npcpreview [queue|all|idle|idle2|greet|stop]"

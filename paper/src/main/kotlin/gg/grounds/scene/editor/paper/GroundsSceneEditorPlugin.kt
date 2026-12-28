@@ -1,9 +1,11 @@
 package gg.grounds.scene.editor.paper
 
+import gg.grounds.scene.editor.paper.cinematic.installCinematics
 import org.bukkit.plugin.java.JavaPlugin
 
 /** JavaPlugin entry point deliberately limited to runtime composition and teardown. */
 open class GroundsSceneEditorPlugin : JavaPlugin() {
+    private var cinematic: AutoCloseable? = null
     private var runtime: PaperSceneEditorRuntime? = null
     private var npcPreview: gg.grounds.scene.editor.paper.modeltest.NpcPreviewGallery? = null
 
@@ -15,6 +17,7 @@ open class GroundsSceneEditorPlugin : JavaPlugin() {
             val preview = gg.grounds.scene.editor.paper.modeltest.NpcPreviewGallery(this)
             npcPreview = preview
             preview.register()
+            cinematic = installCinematics()
         } catch (error: Throwable) {
             try {
                 npcPreview?.close()
@@ -36,7 +39,12 @@ open class GroundsSceneEditorPlugin : JavaPlugin() {
 
     override fun onDisable() {
         try {
-            npcPreview?.close()
+            try {
+                cinematic?.close()
+            } finally {
+                cinematic = null
+                npcPreview?.close()
+            }
         } finally {
             npcPreview = null
             try {
