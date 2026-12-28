@@ -17,13 +17,15 @@ levels that control visual emphasis without replacing the category label.
 
 ## Cinematic authoring on Paper
 
-Build with a local checkout of `library-cinematic` containing the `cinematic-editor` module. This is an opt-in build while the editor is unpublished. The standard build keeps its existing command set.
+[Deutsche Kurzanleitung für Builder](docs/cinematics-de.md)
+
+Use JDK 25, access to the plugin's Grounds packages and a local checkout of [library-cinematic](https://github.com/groundsgg/library-cinematic/tree/62e0dc08438852153c2523f3a522902472ef03d6) containing the `cinematic-editor` module. The linked revision is the tested companion to this editor. Gradle reads GitHub Packages credentials from `github.user` and `github.token` in your user Gradle properties or from `GITHUB_USER` and `GITHUB_TOKEN`. This is an opt-in build while the editor is unpublished. The standard build keeps its existing command set.
 
 ```sh
 ./gradlew -PcinematicLibrary=/absolute/path/to/library-cinematic test build
 ```
 
-The resulting `paper/build/libs/plugin-scene-editor-paper.jar` contains the shared camera core, route editor and Paper adapter. Use it as the Scene Editor in a build server with the normal plugin dependencies. Minestom is not needed.
+The resulting `paper/build/libs/plugin-scene-editor-paper.jar` contains the shared camera core, route editor and Paper adapter. Use it as the Scene Editor in a build server with BuildSystem installed. The camera adapter was tested on Paper 26.4.1. Minestom is not needed.
 
 1. Open a loaded BuildSystem world with `grounds.scene.edit` and run `/cine`. While editing, press the swap-hand key (default F) for the dialog. Your building inventory stays in place.
 2. Add points at eye level. Use Next or Previous to select a point, then move it, aim it at your current eye position or change its timing. Choose the movement and apply the timing values together.
@@ -31,7 +33,7 @@ The resulting `paper/build/libs/plugin-scene-editor-paper.jar` contains the shar
 4. Save with `/cine save intro` and `grounds.scene.save`. Another builder can use `/cine load intro` in the same world. If the file exists, load its current revision before replacing it. A conflict leaves your draft open so you can save under a different name.
 5. Save before `/cine exit`, changing worlds or disconnecting. All three actions discard the open draft and remove its displays.
 
-Routes live in `<world>/cinematics/<name>.json` alongside the scene. The plugin uses the shared version 1 and 2 route formats. This build handles world-local authoring only. Map publication and quest or NPC triggers are separate integrations.
+Routes live in `<world>/cinematics/<name>.json` alongside the scene. The plugin reads draft versions 1–4. A pan requires at least version 3 and custom effect settings require version 4. See the [asset format reference](https://github.com/groundsgg/library-cinematic/blob/feat/minestom-camera/docs/formats.md). This build handles world-local authoring only. Map publication and quest or NPC triggers are separate integrations.
 
 ### Editing with the Paper hotbar
 
@@ -58,9 +60,9 @@ The Paper 26.4.1 adapter uses a private client hotbar. Inventory edits and drops
 
 Load a route and choose Timeline in the F menu or run `/cine timeline`. Each page shows up to five points. The left column opens events at the listed arrival time. T marks a subtitle, S a sound and FX a visual change. Hover for details. The right column edits speed, hold and movement. A hard cut holds the outgoing shot for its normal travel time and then jumps directly to the next point. The last row edits the final hold.
 
-Events move with their points. Subtitles use plain text in the action bar. Short sound effects play for the viewer. The optional pack adds warm, monochrome, vignette and bloom filters, fades and animated letterbox bars. Filters persist until changed or cleared. Pair fade to black with fade from black, and show bars with hide bars. Allow about 0.8 seconds per transition. The client animates each transition using game time. Final captions and effects can extend playback slightly beyond the route duration.
+Events move with their points. Subtitles use plain text in the action bar. Short sound effects play for the viewer. The optional pack adds warm, monochrome, vignette and bloom filters, fades and animated letterbox bars. Filters persist until changed or cleared. Pair fade to black with fade from black, and show bars with hide bars. The default transition lasts 650 ms. Allow the chosen duration plus about 150 ms for the animated pass to settle. The client animates each transition using game time. Final captions and effects can extend playback slightly beyond the route duration.
 
-Use Play or slot 8 for a private preview. Hold Sneak to stop. Use `/cine undo` to revert the last edit and `/cine save <name>` to save a route. The marker-only preview follows the camera path without running the events.
+Use the timeline preview button or slot 8 for a private camera preview. Hold Sneak to stop. Use `/cine undo` to revert the last edit and `/cine save <name>` to save a route. The marker-only preview follows the camera path without running the events.
 
 ### Recording a pan and following a subject
 
@@ -77,7 +79,7 @@ For a temporary live preview, look at a visible player or mob within 48 blocks a
 
 Open a point in the timeline and choose **Apply + effects**, or run `/cine effects 2` for point 2. Choose a fade or letterbox transition, its duration and its peak strength. Use the same strength when reversing a transition. Vignette and bloom can be layered over a color filter. **Keep** preserves a layer across points. Choose 0% to remove it. Apply your changes and save the draft.
 
-Build and serve the matching cinematic pack before previewing custom transitions. Update both the configured URL and SHA-1 when replacing an older pack. The library's `layers` sequence and `terrace` path provide a ready-to-play example.
+Build and serve the matching cinematic pack before previewing custom transitions. The duration choices are 250, 650, 1000, 1500, 2000 and 3000 ms. The menu offers transition strengths of 25%, 50%, 75% and 100%. Update both the configured URL and SHA-1 when replacing an older pack. The library's `layers` sequence and `terrace` path provide a ready-to-play example.
 
 ### Reusing a path
 
@@ -99,4 +101,4 @@ Command equivalents are `/cine pause`, `/cine resume`, `/cine prev`, `/cine next
 
 The camera uses Mojang-mapped client packets and a private display. Verify the adapter when updating Paper. Stand close enough to keep the route in your tracked area. If tracking or terrain becomes unavailable, the flight ends. Your server game mode and inventory stay unchanged. Normal HUD elements and route displays disappear during playback. Client notifications, chat and debug overlays may remain visible.
 
-For optional effects, build the pack with `./gradlew :examples:minestom:cinematicPack` in the cinematic checkout. Serve the ZIP at a URL accessible to players and set the JVM properties `-Dcinematic.packUrl=<url>` and `-Dcinematic.packSha1=<40-hex-digit-hash>` before `-jar`. The plugin offers it to editors on join. Once the client confirms loading, you can choose `/cine camera vignette`, `/cine camera warm` or `/cine camera noir`. These choices apply to one preview and leave saved routes unchanged.
+For optional effects, build the pack with `./gradlew :examples:minestom:cinematicPack` in the cinematic checkout. Use `sha1sum examples/minestom/build/packs/cinematic-pack-26.4.1.zip` to obtain the hash. Serve that ZIP at a URL accessible to players and set the JVM properties `-Dcinematic.packUrl=<url>` and `-Dcinematic.packSha1=<40-hex-digit-hash>` before `-jar`. The plugin offers it to editors on join. Once the client confirms loading, you can choose `/cine camera vignette`, `/cine camera warm` or `/cine camera noir`. These choices apply to one preview and leave saved routes unchanged.
