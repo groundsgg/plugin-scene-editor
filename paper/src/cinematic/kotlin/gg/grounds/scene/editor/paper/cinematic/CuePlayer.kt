@@ -35,6 +35,23 @@ internal class CuePlayer(
     private var caption = false
     private val sounds = mutableSetOf<Sound>()
 
+    private fun silence() {
+        sounds.forEach { player.stopSound(it.asStop()) }
+        sounds.clear()
+    }
+
+    fun seek(time: Double) {
+        silence()
+        track.seek(time)
+    }
+
+    fun freeze(time: Double) {
+        silence()
+        track.freeze(time)
+    }
+
+    fun restoreCaption(time: Double) = caption(track.captionAt(time))
+
     fun finished(time: Double) = track.finished(time)
 
     fun advance(time: Double) = track.advance(time)
@@ -59,7 +76,7 @@ internal class CuePlayer(
         try {
             if (player.isOnline) {
                 if (caption) player.sendActionBar(Component.empty())
-                sounds.forEach { player.stopSound(it.asStop()) }
+                silence()
             }
         } finally {
             passes?.change(emptyList())

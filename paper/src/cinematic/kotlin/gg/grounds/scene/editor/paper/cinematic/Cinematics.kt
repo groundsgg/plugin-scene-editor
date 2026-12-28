@@ -108,6 +108,11 @@ internal class Cinematics(
                             "track",
                             "sequence",
                             "export",
+                            "pause",
+                            "resume",
+                            "jump",
+                            "prev",
+                            "next",
                             "stop",
                             "select",
                             "focus",
@@ -282,6 +287,27 @@ internal class Cinematics(
         s.generation++
         s.drag = null
         try {
+            val control = args.firstOrNull()
+            if (control in listOf("pause", "resume", "prev", "next", "jump")) {
+                val point =
+                    if (control == "jump") {
+                        require(args.size == 2)
+                        args[1].toInt()
+                    } else {
+                        require(args.size == 1)
+                        null
+                    }
+                val current = s.camera
+                if (current != null) {
+                    current.control(requireNotNull(control), point)
+                    return
+                }
+                if (point == null) {
+                    s.tell("noPreview")
+                    return
+                }
+                require(point in 1..editor.draft.nodes.size)
+            }
             s.stopCamera()
             when (val op = args.firstOrNull()) {
                 null,
@@ -404,6 +430,7 @@ internal class Cinematics(
                     s.tell("exported")
                     return
                 }
+                "jump",
                 "sequence",
                 "track",
                 "camera" -> {
@@ -448,7 +475,9 @@ internal class Cinematics(
                             filter,
                             s.player.uniqueId in packed,
                             target,
+                            s.messages,
                         )
+                    if (op == "jump") s.camera?.control("jump", args[1].toInt())
                     return
                 }
                 "play" -> {
@@ -566,7 +595,8 @@ internal class Cinematics(
 
     @EventHandler
     fun input(event: PlayerInputEvent) {
-        if (event.input.isSneak) sessions[event.player.uniqueId]?.stopCamera()
+        val session = sessions[event.player.uniqueId] ?: return
+        if (event.input.isSneak) session.stopCamera() else session.camera?.input(event.input)
     }
 
     @EventHandler(ignoreCancelled = true)

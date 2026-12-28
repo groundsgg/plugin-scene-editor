@@ -81,6 +81,14 @@ Use `/cine sequence <id>` to preview a sequence in this world without replacing 
 
 Keep using `/cine save` and `/cine load` for editable drafts. Saving a draft leaves previous exports unchanged.
 
+### Inspecting camera points
+
+During camera playback, press **Space** to pause or resume and **Shift** to stop. Use **A** to return to the start of the current leg, or to the previous point when already on a point. **D** jumps to the next point. A jump leaves the camera paused. The pause indicator shows your point number, the number of visible stops and elapsed seconds.
+
+Use `/cine jump 3` to inspect point 3 directly or choose **Go to point** in the camera menu with a point selected. The event editor also offers this shortcut. Save any pending field changes before leaving the event editor. Without an active preview, jumping opens your draft. Within a sequence the numbers count visible stops across all shots. A simultaneous cut counts once and shows the incoming shot.
+
+Command equivalents are `/cine pause`, `/cine resume`, `/cine prev`, `/cine next` and `/cine stop`. Pausing stops sounds already playing. Seeking restores visual effects without replaying skipped sounds. The pause indicator temporarily replaces captions. Continuing restores a caption if it is still active.
+
 ### Camera preview on Paper 26.4.1
 
 The camera uses Mojang-mapped client packets and a private display. Verify the adapter when updating Paper. Stand close enough to keep the route in your tracked area. If tracking or terrain becomes unavailable, the flight ends. Your server game mode and inventory stay unchanged. Normal HUD elements and route displays disappear during playback. Client notifications, chat and debug overlays may remain visible.

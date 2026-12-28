@@ -169,7 +169,8 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         }
         if (start > 0) button("previous") { listOf("timeline", start.toString()) }
         if (end < draft.nodes.size) button("next") { listOf("timeline", (end + 1).toString()) }
-        if (flight != null) button("previewTimeline") { listOf("camera") }
+        if (flight != null)
+            button("previewTimeline", hint = text["previewControls"]) { listOf("camera") }
         button("back") { listOf("menu") }
         dialog(text["timelineTitle", flight?.duration ?: 0.0, page + 1, (draft.nodes.size + 4) / 5])
     }
@@ -212,6 +213,10 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 view.getText("transition").orEmpty(),
             )
         }
+        if (draft.flight != null)
+            button("jumpPoint", hint = text["previewControls"]) {
+                listOf("jump", (index + 1).toString())
+            }
         button("back") { listOf("timeline", (index + 1).toString()) }
         dialog(text["cueTitle", index + 1, draft.flight?.arrivals?.get(index) ?: 0.0])
     }
@@ -273,14 +278,19 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         if (page > 0) button("previous") { listOf("panPage", (page - 1).toString()) }
         if (start + 4 < keys.size) button("next") { listOf("panPage", (page + 1).toString()) }
         if (keys.isNotEmpty()) button("panClear") { listOf("pan", "clear") }
-        button("previewTimeline") { listOf("camera") }
+        button("previewTimeline", hint = text["previewControls"]) { listOf("camera") }
         button("track", hint = text["trackHint"]) { listOf("track") }
         button("back") { listOf("menu") }
         dialog(text["panTitle", text.panCount(keys.size), flight.duration])
     }
 
     fun camera(packed: Boolean) {
-        button("plain") { listOf("camera") }
+        button("plain", hint = text["previewControls"]) { listOf("camera") }
+        s.editor.selected?.let { index ->
+            button("jumpPoint", hint = text["previewControls"]) {
+                listOf("jump", (index + 1).toString())
+            }
+        }
         if (packed) for (key in filters) button(key) { listOf("camera", key) }
         button("back") { listOf("menu") }
         dialog(text[if (packed) "lenses" else "noPack"])

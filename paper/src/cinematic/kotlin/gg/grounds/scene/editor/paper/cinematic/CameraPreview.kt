@@ -5,6 +5,7 @@ import gg.grounds.cinematic.core.Flight
 import gg.grounds.cinematic.core.Pose
 import gg.grounds.cinematic.core.Vec3
 import gg.grounds.cinematic.editor.CompiledCinematic
+import gg.grounds.cinematic.editor.PreviewClock
 import java.util.UUID
 import org.bukkit.Chunk
 import org.bukkit.Location
@@ -74,6 +75,7 @@ internal class CameraPreview(
     filter: String?,
     packed: Boolean,
     target: LivingEntity? = null,
+    private val messages: Messages = Messages(player.locale()),
 ) : AutoCloseable {
     private val cues = CuePlayer(player, plan, packed, filter)
     private val world = player.world
@@ -92,7 +94,55 @@ internal class CameraPreview(
     }
     private var display: BlockDisplay? = null
     private var client: ClientCamera? = null
-    private var started = 0L
+    private val clock = PreviewClock(plan)
+    private var seekPending = false
+    private var lastPose: Location? = null
+    private var hintTicks = 0
+    private var previousInput = player.currentInput
+
+    fun control(op: String, point: Int? = null) {
+        when (op) {
+            "pause" -> {
+                if (clock.paused) return
+                clock.pause()
+                if (client != null) cues.freeze(clock.seconds) else seekPending = true
+            }
+            "resume" -> {
+                if (!clock.paused) return
+                clock.resume()
+                if (client != null) cues.restoreCaption(clock.seconds)
+            }
+            else -> {
+                when (op) {
+                    "prev" -> clock.previous()
+                    "next" -> clock.next()
+                    "jump" -> clock.jump(requireNotNull(point) - 1)
+                    else -> throw IllegalArgumentException()
+                }
+                seekPending = true
+                lastPose = null
+            }
+        }
+        hintTicks = 0
+    }
+
+    fun input(input: org.bukkit.Input) {
+        val old = previousInput
+        previousInput = input
+        when {
+            input.isJump && !old.isJump -> control(if (clock.paused) "resume" else "pause")
+            input.isLeft && !old.isLeft -> control("prev")
+            input.isRight && !old.isRight -> control("next")
+        }
+    }
+
+    private fun hint() {
+        if (clock.paused && hintTicks-- <= 0) {
+            hintTicks = 20
+            cues.caption(messages["paused", clock.index + 1, clock.count, clock.seconds])
+        }
+    }
+
     private var waiting = 0
 
     enum class State {
@@ -104,8 +154,10 @@ internal class CameraPreview(
     // Wait for Paper to pair the private display before sending the camera packet.
     fun tick(now: Long): State {
         val active = client != null
-        val elapsed = if (active) (now - started) / 1e9 else 0.0
-        val at = plan.sample(elapsed, aim).location(world)
+        val elapsed = if (active) clock.tick(now) else clock.seconds
+        val at =
+            if (clock.paused && lastPose != null) requireNotNull(lastPose)
+            else plan.sample(elapsed, aim).location(world)
         if (!player.isChunkSent(Chunk.getChunkKey(at.blockX shr 4, at.blockZ shr 4)))
             return State.UNAVAILABLE
         val camera =
@@ -127,15 +179,23 @@ internal class CameraPreview(
             val view = ClientCamera(player)
             client = view
             view.enter(camera)
-            started = now
-            cues.advance(0.0)
-        } else {
-            val snap = cues.advance(elapsed)
-            if (cues.finished(elapsed)) return State.FINISHED
+            clock.tick(now)
+        }
+        val snap =
+            if (seekPending) {
+                cues.seek(elapsed)
+                seekPending = false
+                true
+            } else if (clock.paused) false else cues.advance(elapsed)
+        if (!clock.paused && cues.finished(elapsed)) return State.FINISHED
+        // A jump can arrive while Paper is still pairing the display at its original pose.
+        if (snap || (active && !clock.paused)) {
             val ticks = if (snap) 0 else 2
             if (camera.teleportDuration != ticks) camera.teleportDuration = ticks
             if (!camera.teleport(at)) return State.UNAVAILABLE
         }
+        lastPose = at
+        hint()
         return State.RUNNING
     }
 
