@@ -26,11 +26,11 @@ private class Passes(player: Player) {
 
 internal class CuePlayer(
     private val player: Player,
-    private val draft: CameraDraft,
+    plan: CompiledCinematic,
     private val packed: Boolean,
     filter: String?,
 ) : AutoCloseable {
-    private val timeline = Timeline(draft)
+    private val timeline = plan.timeline()
     private var grade = filter
     private var fade: String? = null
     private var bars: String? = null
@@ -39,7 +39,7 @@ internal class CuePlayer(
     private var passes: Passes? = null
     private var caption = false
     private val sounds = mutableSetOf<Sound>()
-    private var end = requireNotNull(draft.flight).duration + 0.1
+    private var end = plan.duration + 0.1
     private var snapUntil = -1.0
 
     fun finished(time: Double) = time >= end
@@ -58,8 +58,9 @@ internal class CuePlayer(
             barsEnd = Double.POSITIVE_INFINITY
             changed = true
         }
-        timeline.advance(time) { i, cue ->
-            if (i > 0 && draft.nodes[i - 1].outgoing.cut) snapUntil = time + 0.08
+        timeline.advanceTo(time) { arrival ->
+            val cue = arrival.cue
+            if (arrival.cut) snapUntil = time + 0.08
             if (cue.caption.isNotBlank()) {
                 player.sendActionBar(Component.text(cue.caption))
                 caption = true
@@ -79,7 +80,7 @@ internal class CuePlayer(
                 player.playSound(sound, Sound.Emitter.self())
                 end = maxOf(end, time + 0.8)
             }
-            if (!packed) return@advance
+            if (!packed) return@advanceTo
             when (cue.grade) {
                 Grade.KEEP -> Unit
                 Grade.CLEAR -> grade = null

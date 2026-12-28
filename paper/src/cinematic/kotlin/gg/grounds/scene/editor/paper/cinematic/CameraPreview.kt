@@ -1,7 +1,8 @@
 package gg.grounds.scene.editor.paper.cinematic
 
 import gg.grounds.cinematic.core.Flight
-import gg.grounds.cinematic.editor.CameraDraft
+import gg.grounds.cinematic.core.Pose
+import gg.grounds.cinematic.editor.CompiledCinematic
 import java.util.UUID
 import org.bukkit.Chunk
 import org.bukkit.Location
@@ -15,10 +16,12 @@ import org.bukkit.util.Vector
 internal val cinematicPackId = UUID.fromString("7702cc31-2148-4870-98d9-619b7d25ea86")
 internal val filters = listOf("vignette", "warm", "noir")
 
-internal fun Flight.location(world: World, seconds: Double): Location {
-    val pose = sample(seconds)
-    val p = pose.position
-    val look = pose.lookAt
+internal fun Flight.location(world: World, seconds: Double): Location =
+    sample(seconds).location(world)
+
+private fun Pose.location(world: World): Location {
+    val p = position
+    val look = lookAt
     return Location(world, p.x, p.y, p.z)
         .setDirection(Vector(look.x - p.x, look.y - p.y, look.z - p.z))
 }
@@ -64,12 +67,11 @@ private class ClientCamera(private val player: Player) {
 internal class CameraPreview(
     private val plugin: JavaPlugin,
     private val player: Player,
-    draft: CameraDraft,
+    private val plan: CompiledCinematic,
     filter: String?,
     packed: Boolean,
 ) : AutoCloseable {
-    private val flight = requireNotNull(draft.flight)
-    private val cues = CuePlayer(player, draft, packed, filter)
+    private val cues = CuePlayer(player, plan, packed, filter)
     private val world = player.world
     private var display: BlockDisplay? = null
     private var client: ClientCamera? = null
@@ -86,7 +88,7 @@ internal class CameraPreview(
     fun tick(now: Long): State {
         val active = client != null
         val elapsed = if (active) (now - started) / 1e9 else 0.0
-        val at = flight.location(world, elapsed)
+        val at = plan.sample(elapsed).location(world)
         if (!player.isChunkSent(Chunk.getChunkKey(at.blockX shr 4, at.blockZ shr 4)))
             return State.UNAVAILABLE
         val camera =

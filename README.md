@@ -62,6 +62,14 @@ Events move with their points. Subtitles use plain text in the action bar. Short
 
 Use Play or slot 8 for a private preview. Hold Sneak to stop. Use `/cine undo` to revert the last edit and `/cine save <name>` to save a route. The marker-only preview follows the camera path without running the events.
 
+### Reusing a path
+
+Use `/cine export <id>` with scene save permission and at least two points. This takes a snapshot of your current edit in the build world's `cinematics/` directory. It creates `paths/<id>.json` for motion and `sequences/<id>.json` for the ordered shots and their events. Choose a new ID if either file exists. IDs use 1–48 lowercase ASCII letters, digits, underscores or hyphens.
+
+Use `/cine sequence <id>` to preview a sequence in this world without replacing your draft. Each shot references a path by ID. To try two shots with different events on the same path, copy the library's `examples/cinematics/paths` and `examples/cinematics/sequences` into the world's `cinematics/` directory and run `/cine sequence reprise` near the example coordinates.
+
+Keep using `/cine save` and `/cine load` for editable drafts. Saving a draft leaves previous exports unchanged.
+
 ### Camera preview on Paper 26.4.1
 
 The camera uses Mojang-mapped client packets and a private display. Verify the adapter when updating Paper. Stand close enough to keep the route in your tracked area. If tracking or terrain becomes unavailable, the flight ends. Your server game mode and inventory stay unchanged. Normal HUD elements and route displays disappear during playback. Client notifications, chat and debug overlays may remain visible.

@@ -22,6 +22,7 @@ internal const val SAVE = "grounds.scene.save"
 internal class WorldRoute(val target: BuildWorldTarget) {
     private val directory = target.worldFolder.resolve("cinematics")
     private val files = DraftFiles(directory)
+    val assets = CinematicFiles(directory)
     val editor = RouteEditor(files)
     private var revision: Pair<String, List<CameraNode>>? = null
 
@@ -103,6 +104,8 @@ internal class Cinematics(
                             "add",
                             "play",
                             "camera",
+                            "sequence",
+                            "export",
                             "stop",
                             "select",
                             "focus",
@@ -364,9 +367,34 @@ internal class Cinematics(
                         .camera(s.player.uniqueId in packed)
                     return
                 }
+                "export" -> {
+                    require(args.size == 2)
+                    if (!s.player.hasPermission(SAVE)) {
+                        s.tell("saveDenied")
+                        return
+                    }
+                    try {
+                        s.route.assets.export(args[1], editor.draft)
+                    } catch (_: java.nio.file.FileAlreadyExistsException) {
+                        s.tell("exportConflict")
+                        return
+                    }
+                    s.tell("exported")
+                    return
+                }
+                "sequence",
                 "camera" -> {
-                    requireNotNull(editor.draft.flight)
-                    val filter = args.getOrNull(1)
+                    val plan =
+                        if (op == "sequence") {
+                            require(args.size == 2)
+                            try {
+                                s.route.assets.load(args[1])
+                            } catch (_: IllegalArgumentException) {
+                                s.tell("sequenceInvalid")
+                                return
+                            }
+                        } else editor.draft.compile()
+                    val filter = if (op == "camera") args.getOrNull(1) else null
                     require(args.size <= 2 && (filter == null || filter in filters))
                     if (filter != null && s.player.uniqueId !in packed) {
                         s.tell("pack")
@@ -378,7 +406,7 @@ internal class Cinematics(
                         CameraPreview(
                             plugin,
                             s.player,
-                            editor.draft,
+                            plan,
                             filter,
                             s.player.uniqueId in packed,
                         )

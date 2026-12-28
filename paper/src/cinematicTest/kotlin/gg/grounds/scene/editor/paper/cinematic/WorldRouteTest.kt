@@ -27,6 +27,27 @@ class WorldRouteTest {
     }
 
     @Test
+    fun exportedSequenceIsIndependentOfDraftAndScopedToWorld() {
+        val route = WorldRoute(world())
+        route.command("add")
+        route.command("add", 5.0)
+        route.assets.export("intro", route.editor.draft)
+        route.command("add", 10.0)
+        assertEquals(
+            2,
+            WorldRoute(world()).assets.load("intro").let { plan ->
+                var count = 0
+                plan.timeline().advanceTo(plan.duration) { count++ }
+                count
+            },
+        )
+        assertEquals(3, route.editor.draft.nodes.size)
+        assertThrows(IllegalArgumentException::class.java) {
+            WorldRoute(world(root.resolve("other"))).assets.load("intro")
+        }
+    }
+
+    @Test
     fun worldFilesAreSharedWithoutSilentOverwrites() {
         val target = world()
         val a = WorldRoute(target)
