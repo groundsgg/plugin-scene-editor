@@ -1,8 +1,8 @@
 package gg.grounds.scene.editor.paper.cinematic
 
 import gg.grounds.cinematic.core.Flight
+import gg.grounds.cinematic.editor.CameraDraft
 import java.util.UUID
-import net.kyori.adventure.key.Key
 import org.bukkit.Chunk
 import org.bukkit.Location
 import org.bukkit.World
@@ -64,15 +64,17 @@ private class ClientCamera(private val player: Player) {
 internal class CameraPreview(
     private val plugin: JavaPlugin,
     private val player: Player,
-    private val flight: Flight,
-    private val filter: String?,
+    draft: CameraDraft,
+    filter: String?,
+    packed: Boolean,
 ) : AutoCloseable {
+    private val flight = requireNotNull(draft.flight)
+    private val cues = CuePlayer(player, draft, packed, filter)
     private val world = player.world
     private var display: BlockDisplay? = null
     private var client: ClientCamera? = null
     private var started = 0L
     private var waiting = 0
-    private var removeFilter: (() -> Unit)? = null
 
     enum class State {
         RUNNING,
@@ -107,23 +109,12 @@ internal class CameraPreview(
             client = view
             view.enter(camera)
             started = now
-            if (filter != null) {
-                val key = Key.key("cinematic", filter)
-                // PlayerPostEffects was introduced after the plugin's baseline API.
-                val method = Player::class.java.getMethod("postEffects")
-                val api = method.returnType
-                val effects = method.invoke(player)
-                val remove = api.getMethod("remove", Key::class.java)
-                val current = api.getMethod("values").invoke(effects) as List<*>
-                if (
-                    key !in current &&
-                        api.getMethod("add", Key::class.java).invoke(effects, key) == true
-                ) {
-                    removeFilter = { remove.invoke(effects, key) }
-                }
-            }
+            cues.advance(0.0)
         } else {
-            if (elapsed >= flight.duration + 0.1) return State.FINISHED
+            val snap = cues.advance(elapsed)
+            if (cues.finished(elapsed)) return State.FINISHED
+            val ticks = if (snap) 0 else 2
+            if (camera.teleportDuration != ticks) camera.teleportDuration = ticks
             if (!camera.teleport(at)) return State.UNAVAILABLE
         }
         return State.RUNNING
@@ -136,8 +127,7 @@ internal class CameraPreview(
             if (player.isOnline) view?.restore()
         } finally {
             try {
-                removeFilter?.invoke()
-                removeFilter = null
+                cues.close()
             } finally {
                 display?.remove()
                 display = null

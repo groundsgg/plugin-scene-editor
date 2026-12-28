@@ -26,12 +26,12 @@ Build with a local checkout of `library-cinematic` containing the `cinematic-edi
 The resulting `paper/build/libs/plugin-scene-editor-paper.jar` contains the shared camera core, route editor and Paper adapter. Use it as the Scene Editor in a build server with the normal plugin dependencies. Minestom is not needed.
 
 1. Open a loaded BuildSystem world with `grounds.scene.edit` and run `/cine`. While editing, press the swap-hand key (default F) for the dialog. Your building inventory stays in place.
-2. Add points at eye level. Use Next or Previous to select a point, then move it, aim it at your current eye position or change its timing. The timing buttons apply the entered values and the chosen easing together.
+2. Add points at eye level. Use Next or Previous to select a point, then move it, aim it at your current eye position or change its timing. Choose the movement and apply the timing values together.
 3. Preview the route with `/cine play`. A private marker follows the trajectory in world space. Choose Camera flight or run `/cine camera` to see the shot through a private camera. Hold Sneak to return to the editor or use `/cine stop` for either preview.
 4. Save with `/cine save intro` and `grounds.scene.save`. Another builder can use `/cine load intro` in the same world. If the file exists, load its current revision before replacing it. A conflict leaves your draft open so you can save under a different name.
 5. Save before `/cine exit`, changing worlds or disconnecting. All three actions discard the open draft and remove its displays.
 
-Routes live in `<world>/cinematics/<name>.json` alongside the scene. The plugin uses the same version 1 file format as the Minestom demo. This build handles world-local authoring only. Map publication and quest or NPC triggers are separate integrations.
+Routes live in `<world>/cinematics/<name>.json` alongside the scene. The plugin uses the shared version 1 and 2 route formats. This build handles world-local authoring only. Map publication and quest or NPC triggers are separate integrations.
 
 ### Editing with the Paper hotbar
 
@@ -45,7 +45,7 @@ Left-click a visible node with any tool to select it. Aim for the cube. The clos
 | 4    | Set the selected point’s target to your eye position      |
 | 5    | Edit timing and easing                                    |
 | 6, 7 | Select the previous or next point                         |
-| 8    | Start a plain camera flight                               |
+| 8    | Play the camera and timeline                              |
 | 9    | Open the editor menu, including effects and route preview |
 
 Select a node and hold slot 3 to show the X (red), Y (green) and Z (blue) handles. Left-click a handle, aim along its axis, then left-click again to apply the move. Right-click or change slots to cancel. A side view works best. The route updates in steps of 0.05 blocks. The target and timing settings stay fixed. Use `/cine undo` to reverse the whole move. Outside a drag, right-clicking with slot 3 still moves the point to your current view.
@@ -53,6 +53,14 @@ Select a node and hold slot 3 to show the X (red), Y (green) and Z (blue) handle
 Left-click the gold look target or select slot 4 to move the target with the same axes. Right-clicking outside a drag sets the target at your eyes. Click the gold target again or open Look target from the editor menu to copy its coordinates to a range of points. Both endpoints are included. The range defaults to the whole route. The copy is a single undo step. Targets are fixed world coordinates and stay independent after copying.
 
 The Paper 26.4.1 adapter uses a private client hotbar. Inventory edits and drops are blocked during editing. Save and run `/cine exit` to return to building with your original items and slot.
+
+### Timeline
+
+Load a route and choose Timeline in the F menu or run `/cine timeline`. Each page shows up to five points. The left column opens events at the listed arrival time. T marks a subtitle, S a sound and FX a visual change. Hover for details. The right column edits speed, hold and movement. A hard cut holds the outgoing shot for its normal travel time and then jumps directly to the next point. The last row edits the final hold.
+
+Events move with their points. Subtitles use plain text in the action bar. Short sound effects play for the viewer. The optional pack adds warm, monochrome, vignette and bloom filters, fades and animated letterbox bars. Filters persist until changed or cleared. Pair fade to black with fade from black, and show bars with hide bars. Allow about 0.8 seconds per transition. The client animates each transition using game time. Final captions and effects can extend playback slightly beyond the route duration.
+
+Use Play or slot 8 for a private preview. Hold Sneak to stop. Use `/cine undo` to revert the last edit and `/cine save <name>` to save a route. The marker-only preview follows the camera path without running the events.
 
 ### Camera preview on Paper 26.4.1
 

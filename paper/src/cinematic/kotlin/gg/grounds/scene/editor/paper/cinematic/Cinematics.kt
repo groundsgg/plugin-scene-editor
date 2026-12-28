@@ -106,6 +106,7 @@ internal class Cinematics(
                             "stop",
                             "select",
                             "focus",
+                            "timeline",
                             "properties",
                             "load",
                             "save",
@@ -292,6 +293,43 @@ internal class Cinematics(
                     exit(s.player)
                     return
                 }
+                "timeline",
+                "cue",
+                "timing" -> {
+                    val index = if (args.size == 1) editor.selected ?: 0 else args[1].toInt() - 1
+                    require(index in editor.draft.nodes.indices)
+                    val nonce = s.generation
+                    val menu = RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
+                    when (op) {
+                        "timeline" -> menu.timeline(index)
+                        "cue" -> menu.cue(index)
+                        else -> {
+                            s.route.edit(listOf("select", (index + 1).toString()), s::capture)
+                            s.view.changed()
+                            menu.show(true, returnToTimeline = true)
+                        }
+                    }
+                    return
+                }
+                "applyCue" -> {
+                    require(args.size == 6)
+                    val index = args[1].toInt() - 1
+                    val cue =
+                        Cue(
+                            args[2].trim(),
+                            CueSound.valueOf(args[3]),
+                            Grade.valueOf(args[4]),
+                            Transition.valueOf(args[5]),
+                        )
+                    editor.timeline(
+                        index,
+                        cue,
+                        requireNotNull(editor.draft.nodes.getOrNull(index)).outgoing.cut,
+                    )
+                    s.view.changed()
+                    action(s, listOf("timeline", args[1]))
+                    return
+                }
                 "focus" -> {
                     val index = requireNotNull(editor.selected)
                     val nonce = s.generation
@@ -327,7 +365,7 @@ internal class Cinematics(
                     return
                 }
                 "camera" -> {
-                    val flight = requireNotNull(editor.draft.flight)
+                    requireNotNull(editor.draft.flight)
                     val filter = args.getOrNull(1)
                     require(args.size <= 2 && (filter == null || filter in filters))
                     if (filter != null && s.player.uniqueId !in packed) {
@@ -336,7 +374,14 @@ internal class Cinematics(
                     }
                     s.view.close()
                     s.player.sendActionBar(Component.empty())
-                    s.camera = CameraPreview(plugin, s.player, flight, filter)
+                    s.camera =
+                        CameraPreview(
+                            plugin,
+                            s.player,
+                            editor.draft,
+                            filter,
+                            s.player.uniqueId in packed,
+                        )
                     return
                 }
                 "play" -> {
@@ -355,13 +400,22 @@ internal class Cinematics(
                     s.tell("stopped")
                     return
                 }
+                "applyTiming",
                 "apply" -> {
                     require(args.size == 4)
                     val index = requireNotNull(editor.selected)
                     val speed = args[1].replace(',', '.').toDouble()
                     val hold = args[2].replace(',', '.').toDouble()
-                    val ease = Easing.valueOf(args[3])
-                    editor.properties(index, speed, hold, ease)
+                    val cut = args[3] == "CUT"
+                    val ease =
+                        if (cut) editor.draft.nodes[index].outgoing.easing
+                        else Easing.valueOf(args[3])
+                    editor.properties(index, speed, hold, ease, cut)
+                    if (op == "applyTiming") {
+                        s.view.changed()
+                        action(s, listOf("timeline", (index + 1).toString()))
+                        return
+                    }
                 }
                 else -> {
                     if (op == "save" && !s.player.hasPermission(SAVE)) {

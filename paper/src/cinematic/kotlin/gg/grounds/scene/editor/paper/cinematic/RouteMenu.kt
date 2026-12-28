@@ -1,13 +1,13 @@
 package gg.grounds.scene.editor.paper.cinematic
 
 import gg.grounds.cinematic.core.Easing
-import gg.grounds.cinematic.editor.Kind
-import gg.grounds.cinematic.editor.Label
+import gg.grounds.cinematic.editor.*
 import io.papermc.paper.dialog.Dialog
 import io.papermc.paper.dialog.DialogResponseView
 import io.papermc.paper.registry.data.dialog.*
 import io.papermc.paper.registry.data.dialog.action.DialogAction
 import io.papermc.paper.registry.data.dialog.input.DialogInput
+import io.papermc.paper.registry.data.dialog.input.SingleOptionDialogInput.OptionEntry
 import io.papermc.paper.registry.data.dialog.type.DialogType
 import java.util.Locale
 import java.util.ResourceBundle
@@ -43,7 +43,12 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
     private val buttons = mutableListOf<ActionButton>()
     private val inputs = mutableListOf<DialogInput>()
 
-    private fun button(key: String, next: (DialogResponseView) -> List<String>) {
+    private fun button(
+        key: String,
+        label: String = text[key],
+        hint: String? = null,
+        next: (DialogResponseView) -> List<String>,
+    ) {
         val action =
             DialogAction.customClick(
                 { view, viewer ->
@@ -53,8 +58,8 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
             )
         buttons +=
             ActionButton.create(
-                Component.text(text[key]),
-                null,
+                Component.text(label),
+                hint?.let { Component.text(it) },
                 if (columns == 3) 98 else 140,
                 action,
             )
@@ -64,27 +69,32 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         inputs += DialogInput.text(key, 250, Component.text(text[key]), true, value, 48, null)
     }
 
-    fun show(properties: Boolean) {
+    fun show(properties: Boolean, returnToTimeline: Boolean = false) {
         val editor = s.editor
         val count = editor.draft.nodes.size
         val i = editor.selected
-        if (!properties && i != null) columns = 3
+        if (!properties && (i != null || count >= 2)) columns = 3
         val title =
             if (properties && i != null) {
                 val node = editor.draft.nodes[i]
-                field("speed", node.outgoing.speed.toString())
+                val last = i == count - 1
+                val speed = node.outgoing.speed.toString()
+                val mode = if (node.outgoing.cut) "CUT" else node.outgoing.easing.name
+                if (!last) field("speed", speed)
                 field("hold", node.point.holdSeconds.toString())
-                for (easing in Easing.entries) {
-                    button(easing.name) {
-                        listOf(
-                            "apply",
-                            it.getText("speed").orEmpty(),
-                            it.getText("hold").orEmpty(),
-                            easing.name,
-                        )
-                    }
+                if (!last) option("leg", Easing.entries.map { it.name } + "CUT", mode)
+                button("applyCue") {
+                    listOf(
+                        if (returnToTimeline) "applyTiming" else "apply",
+                        it.getText("speed") ?: speed,
+                        it.getText("hold").orEmpty(),
+                        it.getText("leg") ?: mode,
+                    )
                 }
-                text["settings", i + 1, text[node.outgoing.easing.name]]
+                button("back") {
+                    if (returnToTimeline) listOf("timeline", (i + 1).toString()) else listOf("menu")
+                }
+                text["timingTitle", i + 1]
             } else {
                 field("name", editor.name ?: "intro")
                 button("add") { listOf("add") }
@@ -101,8 +111,8 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                     for (key in listOf("insert", "delete")) button(key) {
                         listOf(key, (i + 1).toString())
                     }
-                    button("properties") { listOf("properties") }
                 }
+                if (count > 0) button("timeline") { listOf("timeline") }
                 if (count >= 2) {
                     button("play") { listOf("play") }
                     button("camera") { listOf("lenses") }
@@ -115,6 +125,92 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 text["title", i?.plus(1)?.toString() ?: "–", count]
             }
         dialog(title)
+    }
+
+    fun timeline(index: Int) {
+        val draft = s.editor.draft
+        val page = index / 5
+        val start = page * 5
+        val end = minOf(start + 5, draft.nodes.size)
+        val flight = draft.flight
+        for (i in start until end) {
+            val node = draft.nodes[i]
+            val n = (i + 1).toString()
+            val cue = node.cue
+            val row = text["row", i + 1, flight?.arrivals?.get(i) ?: 0.0]
+            val marks = buildList {
+                if (cue.caption.isNotEmpty()) add("T")
+                if (cue.sound != CueSound.NONE) add("S")
+                if (cue.grade != Grade.KEEP || cue.transition != Transition.NONE) add("FX")
+            }
+            val hint =
+                listOf(
+                        cue.caption,
+                        text["sound"] + " · " + text[cue.sound.name],
+                        text["grade"] + " · " + text[cue.grade.name],
+                        text["transition"] + " · " + text[cue.transition.name],
+                    )
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n")
+            button("row", (row + "  " + marks.joinToString(" ")).trim(), hint) { listOf("cue", n) }
+            val key =
+                when {
+                    i == draft.nodes.lastIndex -> "endHold"
+                    node.outgoing.cut -> "cutLength"
+                    else -> "travelTime"
+                }
+            val duration =
+                if (flight == null || i == draft.nodes.lastIndex) node.point.holdSeconds
+                else flight.arrivals[i + 1] - flight.arrivals[i]
+            button(key, text[key, duration]) { listOf("timing", n) }
+        }
+        if (start > 0) button("previous") { listOf("timeline", start.toString()) }
+        if (end < draft.nodes.size) button("next") { listOf("timeline", (end + 1).toString()) }
+        if (flight != null) button("previewTimeline") { listOf("camera") }
+        button("back") { listOf("menu") }
+        dialog(text["timelineTitle", flight?.duration ?: 0.0, page + 1, (draft.nodes.size + 4) / 5])
+    }
+
+    private fun option(key: String, options: List<String>, current: String) {
+        inputs +=
+            DialogInput.singleOption(
+                key,
+                250,
+                options.map { OptionEntry.create(it, Component.text(text[it]), it == current) },
+                Component.text(text[key]),
+                true,
+            )
+    }
+
+    fun cue(index: Int) {
+        val draft = s.editor.draft
+        val node = draft.nodes[index]
+        val cue = node.cue
+        inputs +=
+            DialogInput.text(
+                "caption",
+                250,
+                Component.text(text["caption"]),
+                true,
+                cue.caption,
+                64,
+                null,
+            )
+        option("sound", CueSound.entries.map { it.name }, cue.sound.name)
+        option("grade", Grade.entries.map { it.name }, cue.grade.name)
+        option("transition", Transition.entries.map { it.name }, cue.transition.name)
+        button("applyCue") { view ->
+            listOf(
+                "applyCue",
+                (index + 1).toString(),
+                view.getText("caption").orEmpty(),
+                view.getText("sound").orEmpty(),
+                view.getText("grade").orEmpty(),
+                view.getText("transition").orEmpty(),
+            )
+        }
+        button("back") { listOf("timeline", (index + 1).toString()) }
+        dialog(text["cueTitle", index + 1, draft.flight?.arrivals?.get(index) ?: 0.0])
     }
 
     fun focus(index: Int) {
