@@ -220,7 +220,13 @@ internal class Cinematics(
                 "save" -> s.tell("saved", args[1])
                 "load" -> s.tell("loaded", args[1])
                 else ->
-                    s.tell("status", editor.draft.nodes.size, editor.draft.flight?.duration ?: 0.0)
+                    if (editor.draft.nodes.size == 1) s.tell("single")
+                    else
+                        s.tell(
+                            "status",
+                            editor.draft.nodes.size,
+                            editor.draft.flight?.duration ?: 0.0,
+                        )
             }
         } catch (error: WorldRoute.Conflict) {
             s.tell("conflict")

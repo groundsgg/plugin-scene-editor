@@ -39,6 +39,7 @@ internal class Messages(requested: Locale) {
 
 internal class RouteMenu(private val s: Session, private val run: (List<String>) -> Unit) {
     private val text = s.messages
+    private var columns = 2
     private val buttons = mutableListOf<ActionButton>()
     private val inputs = mutableListOf<DialogInput>()
 
@@ -50,7 +51,13 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 },
                 ClickCallback.Options.builder().uses(1).build(),
             )
-        buttons += ActionButton.create(Component.text(text[key]), null, 140, action)
+        buttons +=
+            ActionButton.create(
+                Component.text(text[key]),
+                null,
+                if (columns == 3) 98 else 140,
+                action,
+            )
     }
 
     private fun field(key: String, value: String) {
@@ -61,6 +68,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         val editor = s.editor
         val count = editor.draft.nodes.size
         val i = editor.selected
+        if (!properties && i != null) columns = 3
         val title =
             if (properties && i != null) {
                 val node = editor.draft.nodes[i]
@@ -115,7 +123,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                         DialogType.multiAction(
                             buttons,
                             ActionButton.create(Component.text(text["close"]), null, 140, null),
-                            2,
+                            columns,
                         )
                     )
             }

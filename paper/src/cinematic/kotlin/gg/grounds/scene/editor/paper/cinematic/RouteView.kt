@@ -90,9 +90,11 @@ internal class RouteView(
         } else if (marker?.isValid != true) {
             marker =
                 display(at, BlockDisplay::class.java) {
-                    it.block = Material.SEA_LANTERN.createBlockData()
+                    it.block = Material.ORANGE_CONCRETE.createBlockData()
+                    it.glowColorOverride = org.bukkit.Color.ORANGE
+                    it.isGlowing = true
                     it.setTransformationMatrix(
-                        Matrix4f().scale(0.24f).translate(-0.5f, -0.5f, -0.5f)
+                        Matrix4f().scale(0.40f).translate(-0.5f, -0.5f, -0.5f)
                     )
                     it.teleportDuration = 2
                 }
