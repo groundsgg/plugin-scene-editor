@@ -50,6 +50,15 @@ internal class Session(
     val view: RouteView,
     val messages: Messages,
 ) {
+    var camera: CameraPreview? = null
+
+    fun stopCamera() {
+        val preview = camera ?: return
+        camera = null
+        view.changed()
+        preview.close()
+    }
+
     var generation = 0L
     val editor
         get() = route.editor
@@ -72,6 +81,7 @@ internal class Cinematics(
         PaperSessionResolver(),
 ) : Listener, AutoCloseable {
     private var task: org.bukkit.scheduler.BukkitTask? = null
+    private val packed = mutableSetOf<UUID>()
     private val sessions = mutableMapOf<UUID, Session>()
 
     fun register() {
@@ -89,6 +99,7 @@ internal class Cinematics(
                             "menu",
                             "add",
                             "play",
+                            "camera",
                             "stop",
                             "select",
                             "properties",
@@ -110,8 +121,18 @@ internal class Cinematics(
                             continue
                         }
                         try {
-                            s.view.tick(s.editor)
-                        } catch (error: RuntimeException) {
+                            val camera = s.camera
+                            if (camera != null) {
+                                when (camera.tick(System.nanoTime())) {
+                                    CameraPreview.State.RUNNING -> Unit
+                                    CameraPreview.State.FINISHED -> s.stopCamera()
+                                    CameraPreview.State.UNAVAILABLE -> {
+                                        s.stopCamera()
+                                        s.tell("range")
+                                    }
+                                }
+                            } else if (s.player.ticksLived % 2 == 0) s.view.tick(s.editor)
+                        } catch (error: Exception) {
                             exit(s.player)
                             s.tell("failed")
                             plugin.logger.log(
@@ -123,7 +144,7 @@ internal class Cinematics(
                     }
                 },
                 1L,
-                2L,
+                1L,
             )
     }
 
@@ -168,6 +189,7 @@ internal class Cinematics(
         val editor = s.editor
         s.generation++
         try {
+            s.stopCamera()
             when (val op = args.firstOrNull()) {
                 null,
                 "menu",
@@ -181,6 +203,25 @@ internal class Cinematics(
                 }
                 "exit" -> {
                     exit(s.player)
+                    return
+                }
+                "lenses" -> {
+                    val nonce = s.generation
+                    RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
+                        .camera(s.player.uniqueId in packed)
+                    return
+                }
+                "camera" -> {
+                    val flight = requireNotNull(editor.draft.flight)
+                    val filter = args.getOrNull(1)
+                    require(args.size <= 2 && (filter == null || filter in filters))
+                    if (filter != null && s.player.uniqueId !in packed) {
+                        s.tell("pack")
+                        return
+                    }
+                    s.view.close()
+                    s.player.sendActionBar(Component.empty())
+                    s.camera = CameraPreview(plugin, s.player, flight, filter)
                     return
                 }
                 "play" -> {
@@ -239,6 +280,7 @@ internal class Cinematics(
 
     private fun exit(player: Player) {
         val session = sessions.remove(player.uniqueId) ?: return
+        session.stopCamera()
         session.view.close()
         if (player.isOnline) session.tell("closed")
     }
@@ -248,10 +290,55 @@ internal class Cinematics(
         val session = sessions[event.player.uniqueId] ?: return
         if (!valid(session)) return
         event.isCancelled = true
-        action(session, emptyList())
+        action(session, if (session.camera != null) listOf("stop") else emptyList())
     }
 
-    @EventHandler fun quit(event: PlayerQuitEvent) = exit(event.player)
+    @EventHandler
+    fun quit(event: PlayerQuitEvent) {
+        packed.remove(event.player.uniqueId)
+        exit(event.player)
+    }
+
+    @EventHandler
+    fun joined(event: PlayerJoinEvent) {
+        val url = System.getProperty("cinematic.packUrl") ?: return
+        val hash = System.getProperty("cinematic.packSha1") ?: return
+        val player = event.player
+        if (canUse(player) && hash.matches(Regex("[a-fA-F0-9]{40}"))) {
+            player.addResourcePack(
+                cinematicPackId,
+                url,
+                java.util.HexFormat.of().parseHex(hash),
+                null,
+                false,
+            )
+        }
+    }
+
+    @EventHandler
+    fun pack(event: PlayerResourcePackStatusEvent) {
+        if (event.id != cinematicPackId) return
+        val id = event.player.uniqueId
+        if (event.status == PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED) packed.add(id)
+        else if (packed.remove(id)) sessions[id]?.stopCamera()
+    }
+
+    @EventHandler
+    fun input(event: PlayerInputEvent) {
+        if (event.input.isSneak) sessions[event.player.uniqueId]?.stopCamera()
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    fun move(event: PlayerMoveEvent) {
+        if (event is PlayerTeleportEvent) return
+        if (sessions[event.player.uniqueId]?.camera != null && event.hasChangedPosition())
+            event.isCancelled = true
+    }
+
+    @EventHandler
+    fun interact(event: PlayerInteractEvent) {
+        if (sessions[event.player.uniqueId]?.camera != null) event.isCancelled = true
+    }
 
     @EventHandler fun change(event: PlayerChangedWorldEvent) = exit(event.player)
 

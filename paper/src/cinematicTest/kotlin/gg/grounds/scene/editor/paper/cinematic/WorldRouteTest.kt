@@ -49,6 +49,22 @@ class WorldRouteTest {
     }
 
     @Test
+    fun cameraUsesEyePositionAndInterpolatedAim() {
+        val route = WorldRoute(world())
+        route.command("add")
+        route.command("add", 10.0)
+        val flight = requireNotNull(route.editor.draft.flight)
+        val world = mock(org.bukkit.World::class.java)
+        val mid = flight.location(world, flight.duration / 2)
+        assertSame(world, mid.world)
+        assertEquals(5.0, mid.x, 1e-5)
+        assertEquals(65.0, mid.y, 1e-5)
+        assertEquals(0.0, mid.direction.x, 1e-5)
+        assertEquals(0.2, mid.direction.y / mid.direction.z, 1e-5)
+        assertEquals(10.0, flight.location(world, flight.duration + 0.05).x, 1e-5)
+    }
+
+    @Test
     fun rejectsDirectoryEscape() {
         val route = WorldRoute(world())
         route.command("add")

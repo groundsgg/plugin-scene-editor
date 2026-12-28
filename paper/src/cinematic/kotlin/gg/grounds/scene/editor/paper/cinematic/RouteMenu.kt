@@ -101,7 +101,10 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                     }
                     button("properties") { listOf("properties") }
                 }
-                if (count >= 2) button("play") { listOf("play") }
+                if (count >= 2) {
+                    button("play") { listOf("play") }
+                    button("camera") { listOf("lenses") }
+                }
                 button("undo") { listOf("undo") }
                 if (count > 0 && s.player.hasPermission(SAVE))
                     button("save") { listOf("save", it.getText("name").orEmpty()) }
@@ -109,6 +112,17 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 button("exit") { listOf("exit") }
                 text["title", i?.plus(1)?.toString() ?: "–", count]
             }
+        dialog(title)
+    }
+
+    fun camera(packed: Boolean) {
+        button("plain") { listOf("camera") }
+        if (packed) for (key in filters) button(key) { listOf("camera", key) }
+        button("back") { listOf("menu") }
+        dialog(text[if (packed) "lenses" else "noPack"])
+    }
+
+    private fun dialog(title: String) {
         s.player.showDialog(
             Dialog.create { factory ->
                 factory

@@ -27,8 +27,14 @@ The resulting `paper/build/libs/plugin-scene-editor-paper.jar` contains the shar
 
 1. Open a loaded BuildSystem world with `grounds.scene.edit` and run `/cine`. While editing, press the swap-hand key (default F) for the dialog. Your building inventory stays in place.
 2. Add points at eye level. Use Next or Previous to select a point, then move it, aim it at your current eye position or change its timing. The timing buttons apply the entered values and the chosen easing together.
-3. Preview the route with `/cine play`. A private marker follows the trajectory in world space. Use `/cine stop` to stop it. The Minestom demo provides the first-person camera flight.
+3. Preview the route with `/cine play`. A private marker follows the trajectory in world space. Choose Camera flight or run `/cine camera` to see the shot through a private camera. Hold Sneak to return to the editor or use `/cine stop` for either preview.
 4. Save with `/cine save intro` and `grounds.scene.save`. Another builder can use `/cine load intro` in the same world. If the file exists, load its current revision before replacing it. A conflict leaves your draft open so you can save under a different name.
 5. Save before `/cine exit`, changing worlds or disconnecting. All three actions discard the open draft and remove its displays.
 
 Routes live in `<world>/cinematics/<name>.json` alongside the scene. The plugin uses the same version 1 file format as the Minestom demo. This build handles world-local authoring only. Map publication and quest or NPC triggers are separate integrations.
+
+### Camera preview on Paper 26.4.1
+
+The camera uses Mojang-mapped client packets and a private display. Verify the adapter when updating Paper. Stand close enough to keep the route in your tracked area. If tracking or terrain becomes unavailable, the flight ends. Your server game mode and inventory stay unchanged. Normal HUD elements and route displays disappear during playback. Client notifications, chat and debug overlays may remain visible.
+
+For optional effects, build the pack with `./gradlew :examples:minestom:cinematicPack` in the cinematic checkout. Serve the ZIP at a URL accessible to players and set the JVM properties `-Dcinematic.packUrl=<url>` and `-Dcinematic.packSha1=<40-hex-digit-hash>` before `-jar`. The plugin offers it to editors on join. Once the client confirms loading, you can choose `/cine camera vignette`, `/cine camera warm` or `/cine camera noir`. These choices apply to one preview and leave saved routes unchanged.
