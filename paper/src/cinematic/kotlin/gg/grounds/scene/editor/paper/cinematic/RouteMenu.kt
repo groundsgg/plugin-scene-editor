@@ -25,6 +25,8 @@ internal class Messages(requested: Locale) {
 
     operator fun get(key: String, vararg args: Any) = bundle.getString(key).format(locale, *args)
 
+    fun panCount(count: Int) = get(if (count == 1) "panSingle" else "panCount", count)
+
     fun label(part: Label) =
         when (part.kind) {
             Kind.START -> get("start", part.number)
@@ -116,6 +118,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 if (count >= 2) {
                     button("play") { listOf("play") }
                     button("camera") { listOf("lenses") }
+                    button("pan") { listOf("pan") }
                 }
                 button("undo") { listOf("undo") }
                 if (count > 0 && s.player.hasPermission(SAVE))
@@ -230,6 +233,50 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         }
         button("back") { listOf("menu") }
         dialog(text["targetTitle", index + 1])
+    }
+
+    fun pan(page: Int) {
+        val draft = s.editor.draft
+        val flight = requireNotNull(draft.flight)
+        val keys = draft.pan?.keys.orEmpty()
+        require(page in 0..(keys.lastIndex.coerceAtLeast(0) / 4))
+        val time = s.editor.selected?.let { flight.arrivals[it] } ?: 0.0
+        val initialTime = text["panSeconds", time]
+        field("panTime", initialTime)
+        option(
+            "panEase",
+            Easing.entries.map { it.name },
+            (draft.pan?.easing ?: Easing.SMOOTHSTEP).name,
+        )
+        button("panRecord", hint = text["panHint"]) {
+            val value = it.getText("panTime").orEmpty().trim()
+            listOf(
+                "pan",
+                if (value == initialTime) time.toString() else value,
+                it.getText("panEase").orEmpty(),
+            )
+        }
+        button("panEnd", hint = text["panHint"]) {
+            listOf("pan", "end", it.getText("panEase").orEmpty())
+        }
+        val start = page * 4
+        for (i in start until minOf(start + 4, keys.size)) {
+            val key = keys[i]
+            button(
+                "panDelete",
+                text["panDelete", i + 1, key.seconds],
+                text["panAngles", key.yaw, key.pitch],
+            ) {
+                listOf("pan", "remove", (i + 1).toString())
+            }
+        }
+        if (page > 0) button("previous") { listOf("panPage", (page - 1).toString()) }
+        if (start + 4 < keys.size) button("next") { listOf("panPage", (page + 1).toString()) }
+        if (keys.isNotEmpty()) button("panClear") { listOf("pan", "clear") }
+        button("previewTimeline") { listOf("camera") }
+        button("track", hint = text["trackHint"]) { listOf("track") }
+        button("back") { listOf("menu") }
+        dialog(text["panTitle", text.panCount(keys.size), flight.duration])
     }
 
     fun camera(packed: Boolean) {

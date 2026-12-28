@@ -62,6 +62,17 @@ Events move with their points. Subtitles use plain text in the action bar. Short
 
 Use Play or slot 8 for a private preview. Hold Sneak to stop. Use `/cine undo` to revert the last edit and `/cine save <name>` to save a route. The marker-only preview follows the camera path without running the events.
 
+### Recording a pan and following a subject
+
+1. Add at least two points. Look in the starting direction and choose **Pan** from the F menu or run `/cine pan`.
+2. Record your view at zero seconds. Selecting a point before opening the menu defaults the time to its arrival. You can enter another time in seconds.
+3. Face the final direction, reopen the menu and choose **Record at end**. Choose smooth or constant rotation for the whole pan. Preview with `/cine camera`.
+4. Record at the same time to replace a key. Hover over a key to inspect its angles and click × to delete it. Clear the pan to use the original path targets. Use `/cine undo` to undo the last change.
+
+You can also use `/cine pan 0`, `/cine pan 1.5` and `/cine pan end`. The pan overrides path targets during camera playback, including holds. Its times scale with total duration. Deleting down to one point clears the pan. Saving and exporting keep the pan.
+
+For a temporary live preview, look at a visible player or mob within 48 blocks and run `/cine track` or choose **Follow target** in the pan menu. The camera follows the subject's eyes. When the subject leaves tracking range, the saved pan or path target takes over. The subject is never saved.
+
 ### Reusing a path
 
 Use `/cine export <id>` with scene save permission and at least two points. This takes a snapshot of your current edit in the build world's `cinematics/` directory. It creates `paths/<id>.json` for motion and `sequences/<id>.json` for the ordered shots and their events. Choose a new ID if either file exists. IDs use 1–48 lowercase ASCII letters, digits, underscores or hyphens.

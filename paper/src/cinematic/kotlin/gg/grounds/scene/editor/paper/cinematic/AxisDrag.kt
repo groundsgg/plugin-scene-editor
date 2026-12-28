@@ -82,7 +82,7 @@ internal class AxisDrag(
                 if (handle == Handle.TARGET) node.point.copy(lookAt = moved)
                 else node.point.copy(position = moved)
             nodes[index] = node.copy(point = point)
-            preview = CameraDraft(nodes)
+            preview = original.withNodes(nodes)
         } catch (_: IllegalArgumentException) {
             return false
         }

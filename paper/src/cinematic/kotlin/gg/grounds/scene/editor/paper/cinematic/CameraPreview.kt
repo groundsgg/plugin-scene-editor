@@ -1,7 +1,9 @@
 package gg.grounds.scene.editor.paper.cinematic
 
+import gg.grounds.cinematic.core.Aim
 import gg.grounds.cinematic.core.Flight
 import gg.grounds.cinematic.core.Pose
+import gg.grounds.cinematic.core.Vec3
 import gg.grounds.cinematic.editor.CompiledCinematic
 import java.util.UUID
 import org.bukkit.Chunk
@@ -9,6 +11,7 @@ import org.bukkit.Location
 import org.bukkit.World
 import org.bukkit.entity.BlockDisplay
 import org.bukkit.entity.Entity
+import org.bukkit.entity.LivingEntity
 import org.bukkit.entity.Player
 import org.bukkit.plugin.java.JavaPlugin
 import org.bukkit.util.Vector
@@ -70,9 +73,23 @@ internal class CameraPreview(
     private val plan: CompiledCinematic,
     filter: String?,
     packed: Boolean,
+    target: LivingEntity? = null,
 ) : AutoCloseable {
     private val cues = CuePlayer(player, plan, packed, filter)
     private val world = player.world
+    private val aim = target?.let { subject ->
+        Aim { _, _ ->
+            if (
+                !subject.isValid ||
+                    subject.isDead ||
+                    subject.world !== world ||
+                    !player.canSee(subject) ||
+                    !subject.isTrackedBy(player)
+            )
+                null
+            else subject.eyeLocation.let { Vec3(it.x, it.y, it.z) }
+        }
+    }
     private var display: BlockDisplay? = null
     private var client: ClientCamera? = null
     private var started = 0L
@@ -88,7 +105,7 @@ internal class CameraPreview(
     fun tick(now: Long): State {
         val active = client != null
         val elapsed = if (active) (now - started) / 1e9 else 0.0
-        val at = plan.sample(elapsed).location(world)
+        val at = plan.sample(elapsed, aim).location(world)
         if (!player.isChunkSent(Chunk.getChunkKey(at.blockX shr 4, at.blockZ shr 4)))
             return State.UNAVAILABLE
         val camera =

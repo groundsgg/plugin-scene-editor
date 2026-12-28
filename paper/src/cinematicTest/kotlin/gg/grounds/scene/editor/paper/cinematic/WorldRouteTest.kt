@@ -163,4 +163,24 @@ class WorldRouteTest {
         run("save", "invalid")
         assertFalse(Files.exists(root.resolve("cinematics/invalid.json")))
     }
+
+    @Test
+    fun panOnlyEditsAreIncludedInConflictChecks() {
+        val a = WorldRoute(world())
+        val b = WorldRoute(world())
+        a.command("add")
+        a.command("add", 5.0)
+        a.command("save pan")
+        b.command("load pan")
+        a.command("pan 0 SMOOTHSTEP")
+        a.command("pan end CONSTANT")
+        a.command("save pan")
+        assertThrows(WorldRoute.Conflict::class.java) { b.command("save pan") }
+        b.command("load pan")
+        assertEquals(2, b.editor.draft.pan!!.keys.size)
+        b.command("pan clear")
+        b.command("save pan")
+        a.command("load pan")
+        assertNull(a.editor.draft.pan)
+    }
 }

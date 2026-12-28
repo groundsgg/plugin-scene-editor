@@ -24,7 +24,7 @@ internal class WorldRoute(val target: BuildWorldTarget) {
     private val files = DraftFiles(directory)
     val assets = CinematicFiles(directory)
     val editor = RouteEditor(files)
-    private var revision: Pair<String, List<CameraNode>>? = null
+    private var revision: Pair<String, String>? = null
 
     fun edit(args: List<String>, capture: () -> Point) {
         val op = args.first()
@@ -34,12 +34,12 @@ internal class WorldRoute(val target: BuildWorldTarget) {
             if (op == "save") {
                 val seen = revision?.takeIf { it.first == name }?.second
                 if (files.exists(name)) {
-                    if (seen == null || files.load(name).nodes != seen) throw Conflict()
+                    if (seen == null || files.load(name).toJson() != seen) throw Conflict()
                 } else if (seen != null) throw Conflict()
             }
         }
         editor.edit(args, capture)
-        if (op == "save" || op == "load") revision = args[1] to editor.draft.nodes
+        if (op == "save" || op == "load") revision = args[1] to editor.draft.toJson()
     }
 
     class Conflict : Exception()
@@ -104,6 +104,8 @@ internal class Cinematics(
                             "add",
                             "play",
                             "camera",
+                            "pan",
+                            "track",
                             "sequence",
                             "export",
                             "stop",
@@ -361,6 +363,26 @@ internal class Cinematics(
                     s.tell("sharedTarget", first, last)
                     return
                 }
+                "pan",
+                "panPage" -> {
+                    requireNotNull(editor.draft.flight)
+                    if (op == "pan" && args.size > 1) {
+                        try {
+                            s.route.edit(args, s::capture)
+                        } catch (_: IllegalArgumentException) {
+                            s.tell("panInvalid", requireNotNull(editor.draft.flight).duration)
+                            return
+                        }
+                        s.view.changed()
+                        s.tell("panUpdated", s.messages.panCount(editor.draft.pan?.keys?.size ?: 0))
+                    } else {
+                        val page = args.getOrNull(1)?.toInt() ?: 0
+                        val nonce = s.generation
+                        RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
+                            .pan(page)
+                    }
+                    return
+                }
                 "lenses" -> {
                     val nonce = s.generation
                     RouteMenu(s) { next -> if (s.generation == nonce) action(s, next) }
@@ -383,6 +405,7 @@ internal class Cinematics(
                     return
                 }
                 "sequence",
+                "track",
                 "camera" -> {
                     val plan =
                         if (op == "sequence") {
@@ -394,6 +417,21 @@ internal class Cinematics(
                                 return
                             }
                         } else editor.draft.compile()
+                    val target =
+                        if (op == "track") {
+                            require(args.size == 1)
+                            val entity =
+                                s.player.getTargetEntity(48) as? org.bukkit.entity.LivingEntity
+                            if (
+                                entity == null ||
+                                    !s.player.canSee(entity) ||
+                                    !s.player.hasLineOfSight(entity)
+                            ) {
+                                s.tell("trackMissing")
+                                return
+                            }
+                            entity
+                        } else null
                     val filter = if (op == "camera") args.getOrNull(1) else null
                     require(args.size <= 2 && (filter == null || filter in filters))
                     if (filter != null && s.player.uniqueId !in packed) {
@@ -409,6 +447,7 @@ internal class Cinematics(
                             plan,
                             filter,
                             s.player.uniqueId in packed,
+                            target,
                         )
                     return
                 }
