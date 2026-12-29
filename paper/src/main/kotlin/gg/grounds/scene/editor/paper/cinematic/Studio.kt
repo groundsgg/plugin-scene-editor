@@ -77,6 +77,7 @@ internal enum class StudioMode(val primary: Shortcut, val secondary: Shortcut) {
 internal fun readAction(args: List<String>): Boolean =
     when (args.firstOrNull()) {
         null,
+        "open",
         "load",
         "recover",
         "menu",

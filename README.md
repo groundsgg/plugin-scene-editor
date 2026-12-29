@@ -17,6 +17,8 @@ levels that control visual emphasis without replacing the category label.
 
 ## Cinematics
 
-The optional `/cine` editor records and previews camera paths in BuildSystem worlds. Enable it at build time with a checkout of [Grounds Cinematic](https://github.com/groundsgg/library-cinematic/tree/62e0dc08438852153c2523f3a522902472ef03d6).
+Use `/cine export <id>` to publish a draft as `cinematics/scenes/<id>.json` inside the build world. Open it with `/cine open <id> [chapter]`, preview with `/cine camera` or `/cine external`, then use `/cine save <id>` to validate and replace the complete scene. Use `/cine load <id>` for local drafts.
+
+Try the [market scene](paper/src/test/resources/cinematics/scenes/market.json) by copying it to the world's `cinematics/scenes/` folder and running `/cine open market`. Save before switching to `/cine open market gate`. The editor supports single-shot chapters with their own path. It previews camera and actor tracks and preserves dialogue, branches, spatial audio, visual presets and template inputs for playback.
 
 [Paper setup and controls](https://github.com/groundsgg/docs/blob/b3bed621b49e7252b8f6bca88603df807130686b/build/content/cinematics/paper.mdx) · [Deutsche Kurzanleitung](https://github.com/groundsgg/docs/blob/b3bed621b49e7252b8f6bca88603df807130686b/build/content/cinematics/builder-de.mdx)

@@ -4,8 +4,8 @@ import gg.grounds.cinematic.core.Aim
 import gg.grounds.cinematic.core.Flight
 import gg.grounds.cinematic.core.Pose
 import gg.grounds.cinematic.core.Vec3
-import gg.grounds.cinematic.editor.CompiledCinematic
-import gg.grounds.cinematic.editor.PreviewClock
+import gg.grounds.cinematic.scene.CompiledCinematic
+import gg.grounds.cinematic.scene.PreviewClock
 import java.util.UUID
 import org.bukkit.Chunk
 import org.bukkit.Location
@@ -73,7 +73,7 @@ private class ClientCamera(private val player: Player) {
         send(change.newInstance(weatherEvents[3], thunder))
     }
 
-    fun environment(state: gg.grounds.cinematic.editor.Environment) {
+    fun environment(state: gg.grounds.cinematic.scene.Environment) {
         // A backwards seek may land before the first key on either track.
         if (state.timeOfDay == null) restoreTime()
         else {
@@ -167,8 +167,8 @@ internal class CameraPreview(
     private var previousInput = player.currentInput
 
     private val actors =
-        gg.grounds.cinematic.editor.ActorSession(
-            if (mix.enabled(Track.ACTORS)) plan.stage else gg.grounds.cinematic.editor.Stage(),
+        gg.grounds.cinematic.actor.ActorSession(
+            if (mix.enabled(Track.ACTORS)) plan.stage else gg.grounds.cinematic.actor.Stage(),
             { actor ->
                 PaperRole(
                     plugin,
@@ -176,7 +176,7 @@ internal class CameraPreview(
                     actor,
                     actorModel(actor, npcs),
                     npcs.firstOrNull {
-                        actor.source != gg.grounds.cinematic.editor.ActorSource.MODEL &&
+                        actor.source != gg.grounds.cinematic.actor.ActorSource.MODEL &&
                             it.id.value == actor.reference
                     },
                     privateCopy,

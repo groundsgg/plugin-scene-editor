@@ -1,7 +1,13 @@
 package gg.grounds.scene.editor.paper.cinematic
 
+import gg.grounds.cinematic.actor.Actor
+import gg.grounds.cinematic.actor.ActorSource
+import gg.grounds.cinematic.actor.ClipWindow
+import gg.grounds.cinematic.actor.FocusKey
+import gg.grounds.cinematic.actor.Motion
+import gg.grounds.cinematic.actor.Stage
+import gg.grounds.cinematic.actor.Waypoint
 import gg.grounds.cinematic.core.*
-import gg.grounds.cinematic.editor.*
 
 internal fun editActor(s: Session, args: List<String>, menu: RouteMenu) {
     val stage = s.editor.draft.stage

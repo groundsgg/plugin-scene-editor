@@ -1,7 +1,8 @@
 package gg.grounds.scene.editor.paper.cinematic
 
+import gg.grounds.cinematic.asset.DraftFiles
 import gg.grounds.cinematic.core.*
-import gg.grounds.cinematic.editor.*
+import gg.grounds.cinematic.editor.RouteEditor
 import java.nio.file.Path
 import org.bukkit.Location
 import org.bukkit.util.Vector

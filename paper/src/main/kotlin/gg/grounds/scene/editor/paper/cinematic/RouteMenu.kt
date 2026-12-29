@@ -1,7 +1,14 @@
 package gg.grounds.scene.editor.paper.cinematic
 
+import gg.grounds.cinematic.actor.Actor
 import gg.grounds.cinematic.core.Easing
-import gg.grounds.cinematic.editor.*
+import gg.grounds.cinematic.editor.Kind
+import gg.grounds.cinematic.editor.Label
+import gg.grounds.cinematic.scene.CueEffects
+import gg.grounds.cinematic.scene.CueSound
+import gg.grounds.cinematic.scene.Grade
+import gg.grounds.cinematic.scene.Sky
+import gg.grounds.cinematic.scene.Transition
 import io.papermc.paper.dialog.Dialog
 import io.papermc.paper.dialog.DialogResponseView
 import io.papermc.paper.registry.data.dialog.*
@@ -253,7 +260,7 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 }
                 text["timingTitle", i + 1]
             } else {
-                field("name", editor.name ?: "intro")
+                field("name", s.route.name ?: "intro")
                 button("studio") { listOf("studio") }
                 button("add") { listOf("add") }
                 button("overview") { listOf("overview") }
@@ -281,6 +288,9 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
                 if (editor.canRedo) button("redo") { listOf("redo") }
                 if (count > 0 && s.player.hasPermission(SAVE))
                     button("save") { listOf("save", it.getText("name").orEmpty()) }
+                if (!s.route.editingScene && count > 1 && s.player.hasPermission(SAVE))
+                    button("export") { listOf("export", it.getText("name").orEmpty()) }
+                button("open") { listOf("open", it.getText("name").orEmpty()) }
                 button("load") { listOf("load", it.getText("name").orEmpty()) }
                 button("exit") { listOf("exit") }
                 text["title", i?.plus(1)?.toString() ?: "–", count]

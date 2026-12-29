@@ -1,6 +1,8 @@
 package gg.grounds.scene.editor.paper.cinematic
 
-import gg.grounds.cinematic.editor.*
+import gg.grounds.cinematic.scene.CompiledCinematic
+import gg.grounds.cinematic.scene.CueOutput
+import gg.grounds.cinematic.scene.CueTrack
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.sound.Sound
 import net.kyori.adventure.text.Component
@@ -32,7 +34,7 @@ internal class CuePlayer(
     private val mix: Mix = Mix(),
     private val external: Boolean,
 ) : AutoCloseable, CueOutput {
-    private val track = CueTrack(plan, this, packed, filter)
+    private val track = CueTrack(plan, this, packed, filter, external)
     private var passes: Passes? = null
     private var caption = false
     private val sounds = mutableSetOf<Sound>()

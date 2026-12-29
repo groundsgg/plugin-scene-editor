@@ -1,7 +1,16 @@
 package gg.grounds.scene.editor.paper.cinematic
 
 import gg.grounds.cinematic.core.*
-import gg.grounds.cinematic.editor.*
+import gg.grounds.cinematic.editor.Beam
+import gg.grounds.cinematic.editor.Kind
+import gg.grounds.cinematic.editor.Label
+import gg.grounds.cinematic.editor.StudioFiles
+import gg.grounds.cinematic.editor.Tint
+import gg.grounds.cinematic.scene.CameraDraft
+import gg.grounds.cinematic.scene.Cue
+import gg.grounds.cinematic.scene.PreviewClock
+import gg.grounds.cinematic.scene.SceneCue
+import gg.grounds.cinematic.scene.Sky
 import gg.grounds.scene.editor.paper.BuildWorldTarget
 import java.nio.file.Files
 import java.nio.file.Path

@@ -1,8 +1,8 @@
 package gg.grounds.scene.editor.paper.cinematic
 
 import gg.grounds.cinematic.core.Vec3
-import gg.grounds.cinematic.editor.CameraDraft
 import gg.grounds.cinematic.editor.RouteEditor
+import gg.grounds.cinematic.scene.CameraDraft
 import kotlin.math.round
 import org.bukkit.Location
 import org.bukkit.Material

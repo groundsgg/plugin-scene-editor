@@ -1,7 +1,18 @@
 package gg.grounds.scene.editor.paper.cinematic
 
+import gg.grounds.cinematic.asset.CinematicFiles
+import gg.grounds.cinematic.asset.DraftFiles
+import gg.grounds.cinematic.asset.SceneStore
 import gg.grounds.cinematic.core.*
-import gg.grounds.cinematic.editor.*
+import gg.grounds.cinematic.editor.RouteEditor
+import gg.grounds.cinematic.editor.StudioFiles
+import gg.grounds.cinematic.scene.CueEffects
+import gg.grounds.cinematic.scene.CueSound
+import gg.grounds.cinematic.scene.Grade
+import gg.grounds.cinematic.scene.SceneCue
+import gg.grounds.cinematic.scene.Sky
+import gg.grounds.cinematic.scene.Transition
+import gg.grounds.cinematic.validation.SceneError
 import gg.grounds.scene.editor.paper.*
 import java.io.IOException
 import java.nio.file.Files
@@ -40,6 +51,7 @@ internal class WorldRoute(
         lease?.close()
         lease = null
         revision = null
+        portable = null
         readOnly = false
         checkpointed = snapshot
     }
@@ -55,7 +67,22 @@ internal class WorldRoute(
 
     private val directory = target.worldFolder.resolve("cinematics")
     private val files = DraftFiles(directory)
+    private val scenes = SceneStore(directory.resolve("scenes"))
+    private var portable: PortableScene? = null
+    val editingScene
+        get() = portable != null
+
+    val name
+        get() = portable?.id ?: editor.name
+
     val assets = CinematicFiles(directory)
+
+    fun sequence(id: String) =
+        scenes.load(id).let { result ->
+            if (result.problem?.code == SceneError.NOT_FOUND) assets.load(id)
+            else requireNotNull(result.document).plan
+        }
+
     val editor = RouteEditor(files)
     private var checkpointed = editor.draft
     private var baseline = editor.draft
@@ -66,26 +93,51 @@ internal class WorldRoute(
 
     fun edit(args: List<String>, capture: () -> Point) {
         val op = args.first()
-        if (readOnly && op !in listOf("load", "select", "overview", "show", "hide"))
+        if (readOnly && op !in listOf("open", "load", "select", "overview", "show", "hide"))
             throw Conflict()
-        if (op == "save" || op == "load") {
-            require(args.size == 2 && !Files.isSymbolicLink(directory))
+        if (op in listOf("save", "load", "open", "export")) {
+            require(
+                (args.size == 2 || (op == "open" && args.size == 3)) &&
+                    !Files.isSymbolicLink(directory)
+            )
             val name = args[1]
-            val same = name == editor.name && lease != null
+            val same = name == this.name && lease != null
             val acquired = if (same) lease else studio?.claim(name)
-            if (op == "save" && studio != null && acquired == null) throw Conflict()
+            if (op in listOf("save", "export") && studio != null && acquired == null)
+                throw Conflict()
             try {
-                if (op == "save") {
-                    val seen = revision?.takeIf { it.first == name }?.second
-                    if (files.exists(name)) {
-                        if (seen == null || files.load(name).toJson() != seen) throw Conflict()
-                    } else if (seen != null) throw Conflict()
+                val current = portable
+                when {
+                    op == "open" -> {
+                        val scene = PortableScene.open(scenes, name, args.getOrElse(2) { name })
+                        val draft = scene.draft()
+                        checkpoint()
+                        editor.recover(draft)
+                        portable = scene
+                    }
+                    op == "load" -> {
+                        require(files.exists(name))
+                        checkpoint()
+                        editor.edit(args, capture)
+                        portable = null
+                    }
+                    current != null -> {
+                        require(name == current.id)
+                        portable = current.save(scenes, editor.draft)
+                    }
+                    op == "export" -> {
+                        PortableScene.export(scenes, name, editor.draft)
+                        if (!same) acquired?.close()
+                        return
+                    }
+                    else -> {
+                        val seen = revision?.takeIf { it.first == name }?.second
+                        if (files.exists(name)) {
+                            if (seen == null || files.load(name).toJson() != seen) throw Conflict()
+                        } else if (seen != null) throw Conflict()
+                        editor.edit(args, capture)
+                    }
                 }
-                if (op == "load") {
-                    require(files.exists(name))
-                    checkpoint()
-                }
-                editor.edit(args, capture)
             } catch (e: Exception) {
                 if (!same) acquired?.close()
                 throw e
@@ -93,11 +145,12 @@ internal class WorldRoute(
             if (!same) lease?.close()
             lease = acquired
             readOnly = studio != null && acquired == null
-            revision = name to editor.draft.toJson()
+            revision = if (portable == null) name to editor.draft.toJson() else null
             val hadChanges = unsaved
             baseline = editor.draft
             checkpointed = editor.draft
-            if (op == "save" && owner != null && hadChanges) studio?.discard(owner)
+            if (op in listOf("save", "export") && owner != null && hadChanges)
+                studio?.discard(owner)
             return
         }
         editor.edit(args, capture)
@@ -206,6 +259,7 @@ internal class Cinematics(
                             "effects",
                             "scene",
                             "properties",
+                            "open",
                             "load",
                             "save",
                             "exit",
@@ -500,6 +554,7 @@ internal class Cinematics(
             if (
                 control in
                     listOf(
+                        "open",
                         "load",
                         "recover",
                         "stop",
@@ -737,21 +792,6 @@ internal class Cinematics(
                         .camera(s.player.uniqueId in packed)
                     return
                 }
-                "export" -> {
-                    require(args.size == 2)
-                    if (!s.player.hasPermission(SAVE)) {
-                        s.tell("saveDenied")
-                        return
-                    }
-                    try {
-                        s.route.assets.export(args[1], editor.draft)
-                    } catch (_: java.nio.file.FileAlreadyExistsException) {
-                        s.tell("exportConflict")
-                        return
-                    }
-                    s.tell("exported")
-                    return
-                }
                 "jump",
                 "sequence",
                 "external",
@@ -761,7 +801,7 @@ internal class Cinematics(
                         if (op == "sequence") {
                             require(args.size == 2)
                             try {
-                                s.route.assets.load(args[1])
+                                s.route.sequence(args[1])
                             } catch (_: IllegalArgumentException) {
                                 s.tell("sequenceInvalid")
                                 return
@@ -856,7 +896,7 @@ internal class Cinematics(
                     }
                 }
                 else -> {
-                    if (op == "save" && !s.player.hasPermission(SAVE)) {
+                    if (op in listOf("save", "export") && !s.player.hasPermission(SAVE)) {
                         s.tell("saveDenied")
                         return
                     }
@@ -865,7 +905,9 @@ internal class Cinematics(
             }
             s.view.changed()
             when (args.first()) {
-                "save" -> s.tell("saved", args[1])
+                "save" -> s.tell(if (s.route.editingScene) "exported" else "saved", args[1])
+                "export" -> s.tell("exported", args[1])
+                "open",
                 "load" -> s.tell(if (s.route.readOnly) "readOnly" else "loaded", args[1])
                 "select" -> s.tell("picked", args[1])
                 else ->
@@ -878,9 +920,16 @@ internal class Cinematics(
                         )
             }
         } catch (error: WorldRoute.Conflict) {
-            s.tell("conflict")
+            s.tell(if (s.route.editingScene) "sceneConflict" else "conflict")
         } catch (error: IllegalArgumentException) {
-            s.tell("invalid")
+            s.tell(
+                if (
+                    args.firstOrNull() in listOf("open", "export") ||
+                        (args.firstOrNull() == "save" && s.route.editingScene)
+                )
+                    "invalidScene"
+                else "invalid"
+            )
         } catch (error: IOException) {
             s.tell("io")
         } finally {
