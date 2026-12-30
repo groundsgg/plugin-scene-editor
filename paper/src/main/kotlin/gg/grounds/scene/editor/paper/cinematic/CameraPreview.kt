@@ -4,6 +4,7 @@ import gg.grounds.cinematic.core.Aim
 import gg.grounds.cinematic.core.Flight
 import gg.grounds.cinematic.core.Pose
 import gg.grounds.cinematic.core.Vec3
+import gg.grounds.cinematic.paper.PaperPerspective
 import gg.grounds.cinematic.scene.CompiledCinematic
 import gg.grounds.cinematic.scene.PreviewClock
 import java.util.UUID
@@ -31,8 +32,7 @@ private fun Pose.location(world: World): Location {
         .setDirection(Vector(look.x - p.x, look.y - p.y, look.z - p.z))
 }
 
-// Paper's spectatorTarget changes the server-side spectator's position. Keep the
-// camera and game mode client-only. Resolve the Mojang-mapped bindings before use.
+// Camera ownership belongs to the standalone adapter. The editor drives weather and time.
 private class ClientCamera(private val player: Player) {
     private fun game(name: String) =
         Class.forName("net.minecraft.network.protocol.game.Clientbound${name}Packet")
@@ -44,12 +44,13 @@ private class ClientCamera(private val player: Player) {
             "send",
             Class.forName("net.minecraft.network.protocol.Packet"),
         )
-    private val camera =
-        game("SetCamera").getConstructor(Class.forName("net.minecraft.world.entity.Entity"))
+    private var perspective: PaperPerspective? = null
     private val event = game("GameEvent")
-    private val mode = event.getField("CHANGE_GAME_MODE").get(null)
-    private val change = event.getConstructor(mode.javaClass, Float::class.javaPrimitiveType)
-    private val abilities = handle.javaClass.getMethod("onUpdateAbilities")
+    private val change =
+        event.getConstructor(
+            event.getField("RAIN_LEVEL_CHANGE").type,
+            Float::class.javaPrimitiveType,
+        )
 
     private fun send(packet: Any) {
         sendPacket.invoke(connection, packet)
@@ -99,18 +100,13 @@ private class ClientCamera(private val player: Player) {
     }
 
     fun enter(display: Entity) {
-        val target = display.javaClass.getMethod("getHandle").invoke(display)
-        send(change.newInstance(mode, 3f))
-        send(camera.newInstance(target))
+        perspective = PaperPerspective(player).also { it.focus(display) }
     }
 
-    @Suppress("DEPRECATION")
-    fun restore(attached: Boolean) {
+    fun restore() {
         try {
-            if (!attached) return
-            send(camera.newInstance(handle))
-            send(change.newInstance(mode, player.gameMode.value.toFloat()))
-            abilities.invoke(handle)
+            perspective?.close()
+            perspective = null
         } finally {
             try {
                 restoreTime()
@@ -403,7 +399,7 @@ internal class CameraPreview(
         try {
             if (player.isOnline) {
                 if (paused) player.sendActionBar(net.kyori.adventure.text.Component.empty())
-                view?.restore(!external)
+                view?.restore()
             }
         } finally {
             try {
