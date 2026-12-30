@@ -1,8 +1,15 @@
 package gg.grounds.scene.editor.paper.cinematic
 
+import gg.grounds.cinematic.actor.Actor
+import gg.grounds.cinematic.actor.ActorBinding
+import gg.grounds.cinematic.actor.ActorSource
+import gg.grounds.cinematic.actor.ClipPose
+import gg.grounds.cinematic.actor.RootPose
+import gg.grounds.cinematic.actor.Stage
 import gg.grounds.cinematic.core.Pose
 import gg.grounds.cinematic.core.Vec3
-import gg.grounds.cinematic.editor.*
+import gg.grounds.cinematic.editor.Beam
+import gg.grounds.cinematic.editor.Tint
 import gg.grounds.resourcepacks.catalog.GroundsAssetCatalog
 import gg.grounds.resourcepacks.npc.NpcModel
 import gg.grounds.resourcepacks.npc.NpcModels

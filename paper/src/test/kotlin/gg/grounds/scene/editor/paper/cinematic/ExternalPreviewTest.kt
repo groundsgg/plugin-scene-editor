@@ -2,7 +2,10 @@ package gg.grounds.scene.editor.paper.cinematic
 
 import gg.grounds.cinematic.core.Point
 import gg.grounds.cinematic.core.Vec3
-import gg.grounds.cinematic.editor.*
+import gg.grounds.cinematic.scene.CameraDraft
+import gg.grounds.cinematic.scene.CameraNode
+import gg.grounds.cinematic.scene.Cue
+import gg.grounds.cinematic.scene.Transition
 import org.bukkit.entity.Player
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
