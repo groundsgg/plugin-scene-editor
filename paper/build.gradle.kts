@@ -17,7 +17,7 @@ dependencies {
     implementation("gg.grounds:cinematic-editor:0.8.0")
     compileOnly("io.netty:netty-transport:4.2.20.Final")
     implementation("gg.grounds:resourcepacks-npc-runtime:1.3.0")
-    implementation("gg.grounds:scene-interaction:0.4.4")
+    implementation("gg.grounds:scene-interaction:0.4.5")
     implementation("gg.grounds:library-i18n:0.4.4")
     compileOnly("de.eintosti:buildsystem-api:4.0.0")
 
