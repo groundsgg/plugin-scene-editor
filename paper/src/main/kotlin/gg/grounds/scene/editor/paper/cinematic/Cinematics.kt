@@ -79,6 +79,61 @@ internal class WorldRoute(
         get() = portable?.id ?: editor.name
 
     val assets = CinematicFiles(directory)
+    var npcs: List<gg.grounds.scene.format.Npc> = emptyList()
+
+    fun catalog() = StoryCatalog.read(target.worldFolder)
+
+    fun drafts(): List<String> {
+        require(!Files.isSymbolicLink(directory))
+        if (!Files.isDirectory(directory)) return emptyList()
+        return Files.list(directory).use { paths ->
+            paths
+                .filter {
+                    Files.isRegularFile(it, java.nio.file.LinkOption.NOFOLLOW_LINKS) &&
+                        it.fileName.toString().matches(Regex("[a-z0-9_-]{1,48}[.]json"))
+                }
+                .map { it.fileName.toString().removeSuffix(".json") }
+                .sorted()
+                .limit(256)
+                .toList()
+        }
+    }
+
+    fun story(id: String) = scenes.load(id).document
+
+    private fun validate(scene: gg.grounds.cinematic.asset.SceneDocument) =
+        catalog().validate(scene, npcs)
+
+    private fun compose(args: List<String>) {
+        require(args.size >= 5 && !Files.isSymbolicLink(directory) && !readOnly)
+        val id = args[1]
+        val borrowed = id == name && lease != null
+        val claim = if (borrowed) lease else studio?.claim(id)
+        if (studio != null && claim == null) throw Conflict()
+        try {
+            if (scenes.load(id).problem?.code != SceneError.NOT_FOUND) throw Conflict()
+            val links =
+                args.drop(5).associate { value ->
+                    require('=' in value)
+                    value.substringBefore('=') to value.substringAfter('=')
+                }
+            require(links.size == args.size - 5)
+            val scene =
+                PortableScene.compose(
+                    id,
+                    editor.draft,
+                    args[2].replace(',', '.').toDouble(),
+                    args[3],
+                    args[4].takeUnless { it == "-" },
+                    links,
+                    files::load,
+                )
+            validate(scene)
+            require(scenes.save(id, scene.toJson()).document != null)
+        } finally {
+            if (!borrowed) claim?.close()
+        }
+    }
 
     fun sequence(id: String) =
         scenes.load(id).let { result ->
@@ -98,6 +153,7 @@ internal class WorldRoute(
         val op = args.first()
         if (readOnly && op !in listOf("open", "load", "select", "overview", "show", "hide"))
             throw Conflict()
+        if (op == "story") return compose(args)
         if (op in listOf("save", "load", "open", "export")) {
             require(
                 (args.size == 2 || (op == "open" && args.size == 3)) &&
@@ -126,10 +182,10 @@ internal class WorldRoute(
                     }
                     current != null -> {
                         require(name == current.id)
-                        portable = current.save(scenes, editor.draft)
+                        portable = current.save(scenes, editor.draft, ::validate)
                     }
                     op == "export" -> {
-                        PortableScene.export(scenes, name, editor.draft)
+                        PortableScene.export(scenes, name, editor.draft, ::validate)
                         if (!same) acquired?.close()
                         return
                     }
@@ -244,6 +300,7 @@ internal class Cinematics(
                             "menu",
                             "actor",
                             "dialogue",
+                            "story",
                             "add",
                             "play",
                             "camera",
@@ -306,6 +363,8 @@ internal class Cinematics(
                                 s.camera?.paused == true,
                             )
                             if (s.drag != null && s.drag?.handle != tools.handle) cancelDrag(s)
+                            val delta = tools.takeWheel()
+                            if (delta != 0 && s.camera?.choosing == true) s.camera?.scroll(delta)
                             val input = tools.tick()
                             if (input != null && (s.camera == null || s.camera?.external == true)) {
                                 if (s.camera != null && input == Tool.MENU)
@@ -330,7 +389,10 @@ internal class Cinematics(
                                     s.view.tick(s.editor)
                                 when (camera.tick(System.nanoTime())) {
                                     CameraPreview.State.RUNNING -> Unit
-                                    CameraPreview.State.FINISHED -> s.stopCamera()
+                                    CameraPreview.State.FINISHED -> {
+                                        s.stopCamera()
+                                        s.camera = camera.successor()
+                                    }
                                     CameraPreview.State.UNAVAILABLE -> {
                                         s.stopCamera()
                                         s.tell("range")
@@ -581,12 +643,17 @@ internal class Cinematics(
                     ?.filterIsInstance<gg.grounds.scene.format.Npc>()
                     ?.filter { it.visible }
                     .orEmpty()
+            s.route.npcs = s.npcs
             val nonceStudio = s.generation
             fun studioMenu() =
                 RouteMenu(s) { next -> if (s.generation == nonceStudio) action(s, next) }
             when (val op = args.firstOrNull()) {
                 "studio" -> {
                     studioMenu().studio()
+                    return
+                }
+                "bindDialogue" -> {
+                    studioMenu().bindings(args.getOrNull(1))
                     return
                 }
                 "dialogue" -> {
@@ -805,16 +872,31 @@ internal class Cinematics(
                 "external",
                 "track",
                 "camera" -> {
-                    val plan =
-                        if (op == "sequence") {
-                            require(args.size == 2)
-                            try {
-                                s.route.sequence(args[1])
-                            } catch (_: IllegalArgumentException) {
-                                s.tell("sequenceInvalid")
-                                return
+                    val story =
+                        if (op == "sequence" && args.size == 2)
+                            s.route.story(args[1])?.let {
+                                val catalog = s.route.catalog()
+                                catalog.validate(it, s.npcs)
+                                StoryPreview(
+                                    s.player,
+                                    it,
+                                    catalog,
+                                    s.mix,
+                                    s.player.uniqueId in packed,
+                                )
                             }
-                        } else editor.draft.compile()
+                        else null
+                    val plan =
+                        story?.plan
+                            ?: if (op == "sequence") {
+                                require(args.size == 2)
+                                try {
+                                    s.route.sequence(args[1])
+                                } catch (_: IllegalArgumentException) {
+                                    s.tell("sequenceInvalid")
+                                    return
+                                }
+                            } else editor.draft.compile()
                     val target =
                         if (op == "track") {
                             require(args.size == 1)
@@ -860,6 +942,7 @@ internal class Cinematics(
                             s.mix,
                             s.route.readOnly,
                             op != "sequence" && op != "track",
+                            story,
                         )
                     if (op == "jump" || op == "external" || op == "camera") {
                         if (preview?.editable == true && op != "jump" && args.size == 1) {
@@ -904,7 +987,7 @@ internal class Cinematics(
                     }
                 }
                 else -> {
-                    if (op in listOf("save", "export") && !s.player.hasPermission(SAVE)) {
+                    if (op in listOf("save", "export", "story") && !s.player.hasPermission(SAVE)) {
                         s.tell("saveDenied")
                         return
                     }
@@ -914,7 +997,8 @@ internal class Cinematics(
             s.view.changed()
             when (args.first()) {
                 "save" -> s.tell(if (s.route.editingScene) "exported" else "saved", args[1])
-                "export" -> s.tell("exported", args[1])
+                "export",
+                "story" -> s.tell("exported", args[1])
                 "open",
                 "load" -> s.tell(if (s.route.readOnly) "readOnly" else "loaded", args[1])
                 "select" -> s.tell("picked", args[1])
@@ -927,6 +1011,8 @@ internal class Cinematics(
                             editor.draft.flight?.duration ?: 0.0,
                         )
             }
+        } catch (error: StoryProblem) {
+            s.tell("storyProblem", error.pointer)
         } catch (error: WorldRoute.Conflict) {
             s.tell(if (s.route.editingScene) "sceneConflict" else "conflict")
         } catch (error: IllegalArgumentException) {

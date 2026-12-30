@@ -14,9 +14,12 @@ repositories { maven("https://repo.papermc.io/repository/maven-public/") }
 
 dependencies {
     implementation(project(":common"))
-    implementation("gg.grounds:cinematic-editor:0.8.0")
+    implementation("gg.grounds:cinematic-editor:0.10.0")
+    implementation("gg.grounds:dialogue-json:2.2.0-rc.2")
+    implementation("gg.grounds:dialogue-core:2.2.0-rc.2")
     compileOnly("io.netty:netty-transport:4.2.20.Final")
     implementation("gg.grounds:resourcepacks-npc-runtime:1.3.0")
+    runtimeOnly("gg.grounds:resourcepacks-dialogue-runtime:1.7.0-rc.1")
     implementation("gg.grounds:scene-interaction:0.4.4")
     implementation("gg.grounds:library-i18n:0.4.4")
     compileOnly("de.eintosti:buildsystem-api:4.0.0")

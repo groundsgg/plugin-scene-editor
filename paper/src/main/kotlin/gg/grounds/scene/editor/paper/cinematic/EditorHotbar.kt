@@ -118,6 +118,10 @@ internal class EditorHotbar(private val player: Player, private val messages: Me
 
     private val dirty = AtomicBoolean(true)
     private val sequence = AtomicInteger(-1)
+    private val wheel = AtomicInteger()
+
+    fun takeWheel() = wheel.getAndSet(0)
+
     private val pending = AtomicInteger(-1)
     @Volatile private var selected = player.inventory.heldItemSlot
     val handle: Handle?
@@ -153,7 +157,10 @@ internal class EditorHotbar(private val player: Player, private val messages: Me
         when (msg.javaClass.simpleName) {
             "ServerboundSetCarriedItemPacket" -> {
                 val slot = readSlot.invoke(msg) as Int
-                if (slot in 0..8) selected = slot
+                if (slot in 0..8 && slot != selected) {
+                    wheel.addAndGet(if (Math.floorMod(slot - selected, 9) <= 4) 1 else -1)
+                    selected = slot
+                }
             }
             "ServerboundUseItemPacket",
             "ServerboundUseItemOnPacket" -> {

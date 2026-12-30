@@ -134,14 +134,15 @@ internal class CameraPreview(
     private val player: Player,
     private val plan: CompiledCinematic,
     private val filter: String?,
-    packed: Boolean,
+    private val packed: Boolean,
     target: LivingEntity? = null,
     private val messages: Messages = Messages(player.locale()),
-    npcs: List<gg.grounds.scene.format.Npc> = emptyList(),
+    private val npcs: List<gg.grounds.scene.format.Npc> = emptyList(),
     private val guide: RouteView? = null,
     private val mix: Mix = Mix(),
     privateCopy: Boolean = false,
     val editable: Boolean = true,
+    private val story: StoryPreview? = null,
 ) : AutoCloseable {
     private val cues = CuePlayer(player, plan, packed, filter, mix, external = guide != null)
     private val world = player.world
@@ -268,9 +269,43 @@ internal class CameraPreview(
         hintTicks = 0
     }
 
+    val choosing
+        get() = story?.blocked == true
+
+    fun scroll(delta: Int) {
+        story?.input(delta)
+    }
+
+    fun successor(): CameraPreview? {
+        val next = story?.next() ?: return null
+        return CameraPreview(
+            plugin,
+            player,
+            next.plan,
+            filter,
+            packed,
+            null,
+            messages,
+            npcs,
+            null,
+            mix,
+            true,
+            false,
+            next,
+        )
+    }
+
     fun input(input: org.bukkit.Input) {
         val old = previousInput
         previousInput = input
+        if (story != null && story.blocked) {
+            when {
+                input.isJump && !old.isJump -> story.input(0)
+                input.isLeft && !old.isLeft -> story.input(-1)
+                input.isRight && !old.isRight -> story.input(1)
+            }
+            return
+        }
         when {
             input.isJump && !old.isJump -> control(if (clock.paused) "resume" else "pause")
             input.isLeft && !old.isLeft -> control("prev")
@@ -302,14 +337,20 @@ internal class CameraPreview(
     fun tick(now: Long): State {
         val active = client != null
         val wraps = clock.wraps
-        val elapsed = if (active) clock.tick(now) else clock.seconds
+        val raw = if (active && !choosing) clock.tick(now) else clock.seconds
+        val elapsed = story?.limit(raw) ?: raw
+        if (elapsed != raw) clock.seek(elapsed)
         if (clock.wraps != wraps) snap()
         val at =
             if (clock.paused && lastPose != null) requireNotNull(lastPose)
-            else plan.sample(elapsed, aim, actors).location(world)
+            else
+                plan
+                    .sample(elapsed, aim, actors)
+                    .let { story?.render(elapsed, it) ?: it }
+                    .location(world)
         if (!player.isChunkSent(Chunk.getChunkKey(at.blockX shr 4, at.blockZ shr 4)))
             return State.UNAVAILABLE
-        actors.render(elapsed.coerceAtMost(plan.duration), Vec3(at.x, at.y, at.z))
+        actors.render(elapsed.coerceAtMost(plan.duration), Vec3(at.x, at.y, at.z), story?.speaker)
         val camera =
             if (guide != null) {
                 guide.guide(at)
@@ -343,7 +384,8 @@ internal class CameraPreview(
                 seekPending = false
                 true
             } else if (clock.paused) false else cues.advance(elapsed, clock.speed != 1.0)
-        if (!clock.paused && cues.finished(elapsed)) return State.FINISHED
+        if (story?.frame(elapsed, now, actors, clock.paused) == true) return State.FINISHED
+        if (!choosing && !clock.paused && cues.finished(elapsed)) return State.FINISHED
         // A jump can arrive while Paper is still pairing the display at its original pose.
         if (camera != null && (snap || (active && !clock.paused))) {
             val ticks = if (snap) 0 else 2
@@ -351,7 +393,7 @@ internal class CameraPreview(
             if (!camera.teleport(at)) return State.UNAVAILABLE
         }
         lastPose = at
-        hint()
+        if (!choosing) hint()
         return State.RUNNING
     }
 
@@ -365,7 +407,11 @@ internal class CameraPreview(
             }
         } finally {
             try {
-                cues.close()
+                try {
+                    story?.close()
+                } finally {
+                    cues.close()
+                }
             } finally {
                 actors.use {
                     try {

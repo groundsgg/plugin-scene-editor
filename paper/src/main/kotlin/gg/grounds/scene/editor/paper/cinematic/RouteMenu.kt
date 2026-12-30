@@ -533,14 +533,67 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
     }
 
     /** Inspect chapter lines without opening prompts or dispatching choices. */
+    fun bindings(id: String?) {
+        val catalog = s.route.catalog()
+        if (id == null) {
+            val ids = catalog.entries.keys.sorted()
+            if (ids.isEmpty()) {
+                s.tell("noCatalog")
+                return
+            }
+            choices("dialogueId", ids)
+            button("next") { listOf("bindDialogue", it.getText("dialogueId").orEmpty()) }
+            dialog(text["bindDialogue"])
+            return
+        }
+        val exits = requireNotNull(catalog.exits(id)).sorted()
+        val drafts = s.route.drafts()
+        if (exits.isNotEmpty() && drafts.isEmpty()) {
+            s.tell("noDrafts")
+            return
+        }
+        field("name", "")
+        field("lineSeconds", "0")
+        choices("actorId", listOf("-") + s.editor.draft.stage.actors.map { it.id })
+        exits.forEachIndexed { index, exit ->
+            inputs +=
+                DialogInput.singleOption(
+                    "exit$index",
+                    250,
+                    drafts.mapIndexed { n, name ->
+                        OptionEntry.create(name, Component.text(name), n == 0)
+                    },
+                    Component.text(text["ending", exit]),
+                    true,
+                )
+        }
+        button("export") { view ->
+            listOf(
+                "story",
+                view.getText("name").orEmpty(),
+                view.getText("lineSeconds").orEmpty(),
+                id,
+                view.getText("actorId").orEmpty(),
+            ) + exits.mapIndexed { i, exit -> exit + "=" + view.getText("exit$i").orEmpty() }
+        }
+        dialog(id)
+    }
+
     fun dialogue(page: Int) {
+        if (s.editor.draft.flight != null && s.player.hasPermission(SAVE))
+            button("bindDialogue") { listOf("bindDialogue") }
+        if (s.route.editingScene)
+            button("previewTimeline") { listOf("sequence", requireNotNull(s.route.name)) }
         val lines = s.route.dialogue
         val last = (lines.size - 1).coerceAtLeast(0) / 8
         require(page in 0..last)
         val flight = s.editor.draft.flight
         for (line in lines.drop(page * 8).take(8)) {
             val label = text["lineAt", line.seconds, line.speaker ?: text["line" + line.mode.name]]
-            val hint = (listOf(line.text) + line.choices).joinToString("\n") { it.fallback }
+            val hint =
+                (line.reference?.let { listOf(it.id) + it.outcomes }
+                        ?: (listOfNotNull(line.text) + line.choices).map { it.fallback })
+                    .joinToString("\n")
             val index = flight?.arrivals?.indexOfLast { it <= line.seconds } ?: -1
             button("lines", label, if (index < 0) hint else hint + "\n" + text["lineHint"]) {
                 if (index < 0) listOf("studio") else listOf("timeline", (index + 1).toString())
