@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/groundsgg/plugin-scene-editor/compare/v0.9.1...v0.10.0) (2026-12-30)
+
+
+### Features
+
+* **paper:** add cinematic studio and actor editing ([#56](https://github.com/groundsgg/plugin-scene-editor/issues/56)) ([9cdd258](https://github.com/groundsgg/plugin-scene-editor/commit/9cdd2584372299ebe86d66dc3a62ec6ce927fbee))
+* **paper:** add dialogue mode to the cinematic studio ([#58](https://github.com/groundsgg/plugin-scene-editor/issues/58)) ([7cddac0](https://github.com/groundsgg/plugin-scene-editor/commit/7cddac0438c765f57abc1387d9d940f4663047f9))
+* **paper:** compose and preview branching dialogue scenes ([#59](https://github.com/groundsgg/plugin-scene-editor/issues/59)) ([57de00a](https://github.com/groundsgg/plugin-scene-editor/commit/57de00a05f3bb0513177ad0b55fd483b8b9e95d0))
+* **paper:** edit and export portable cinematic scenes ([#57](https://github.com/groundsgg/plugin-scene-editor/issues/57)) ([9f88b0d](https://github.com/groundsgg/plugin-scene-editor/commit/9f88b0da76cfb601e3fff232d39c61634f658a6c))
+* **paper:** integrate the cinematic editor and playback preview ([#54](https://github.com/groundsgg/plugin-scene-editor/issues/54)) ([73495c6](https://github.com/groundsgg/plugin-scene-editor/commit/73495c66817595fd464a469c5912d2acf4e406f2))
+
 ## [0.9.1](https://github.com/groundsgg/plugin-scene-editor/compare/v0.9.0...v0.9.1) (2026-11-28)
 
 
