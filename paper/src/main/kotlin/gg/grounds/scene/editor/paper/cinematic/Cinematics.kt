@@ -69,6 +69,9 @@ internal class WorldRoute(
     private val files = DraftFiles(directory)
     private val scenes = SceneStore(directory.resolve("scenes"))
     private var portable: PortableScene? = null
+    val dialogue
+        get() = portable?.dialogue.orEmpty()
+
     val editingScene
         get() = portable != null
 
@@ -240,6 +243,7 @@ internal class Cinematics(
                             "recover",
                             "menu",
                             "actor",
+                            "dialogue",
                             "add",
                             "play",
                             "camera",
@@ -583,6 +587,10 @@ internal class Cinematics(
             when (val op = args.firstOrNull()) {
                 "studio" -> {
                     studioMenu().studio()
+                    return
+                }
+                "dialogue" -> {
+                    studioMenu().dialogue(args.getOrNull(1)?.toInt() ?: 0)
                     return
                 }
                 "layers" -> {

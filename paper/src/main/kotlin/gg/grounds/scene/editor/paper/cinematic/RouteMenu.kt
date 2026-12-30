@@ -532,6 +532,27 @@ internal class RouteMenu(private val s: Session, private val run: (List<String>)
         dialog(text["panTitle", text.panCount(keys.size), flight.duration])
     }
 
+    /** Inspect chapter lines without opening prompts or dispatching choices. */
+    fun dialogue(page: Int) {
+        val lines = s.route.dialogue
+        val last = (lines.size - 1).coerceAtLeast(0) / 8
+        require(page in 0..last)
+        val flight = s.editor.draft.flight
+        for (line in lines.drop(page * 8).take(8)) {
+            val label = text["lineAt", line.seconds, line.speaker ?: text["line" + line.mode.name]]
+            val hint = (listOf(line.text) + line.choices).joinToString("\n") { it.fallback }
+            val index = flight?.arrivals?.indexOfLast { it <= line.seconds } ?: -1
+            button("lines", label, if (index < 0) hint else hint + "\n" + text["lineHint"]) {
+                if (index < 0) listOf("studio") else listOf("timeline", (index + 1).toString())
+            }
+        }
+        if (page > 0) button("previous") { listOf("dialogue", (page - 1).toString()) }
+        if (page < last) button("next") { listOf("dialogue", (page + 1).toString()) }
+        if (s.editor.draft.nodes.isNotEmpty()) button("caption") { listOf("cue") }
+        button("back") { listOf("studio") }
+        dialog(if (lines.isEmpty()) text["noLines"] else text["linePage", page + 1, last + 1])
+    }
+
     fun studio() {
         columns = 3
         for (mode in StudioMode.entries) {
