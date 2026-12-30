@@ -35,6 +35,10 @@ internal enum class StudioMode(val primary: Shortcut, val secondary: Shortcut) {
         Shortcut(Material.ARMOR_STAND, "actors", "actor"),
         Shortcut(Material.LEAD, "roleRoute", "roleRoute"),
     ),
+    DIALOGUE(
+        Shortcut(Material.WRITABLE_BOOK, "lines", "dialogue"),
+        Shortcut(Material.NAME_TAG, "caption", "cue"),
+    ),
     AUDIO(
         Shortcut(Material.NOTE_BLOCK, "sound", "cue"),
         Shortcut(Material.JUKEBOX, "muteAudio", "mute audio"),
@@ -101,6 +105,7 @@ internal fun readAction(args: List<String>): Boolean =
         "show",
         "hide",
         "exit",
+        "dialogue",
         "timeline",
         "cue",
         "scene",

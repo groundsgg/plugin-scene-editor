@@ -14,6 +14,9 @@ import java.io.IOException
 internal class PortableScene(private val source: SceneDocument, private val chapter: String) {
     val id = source.id
     private val part = requireNotNull(source.chapters[chapter])
+    val dialogue
+        get() = part.dialogue
+
     private val shot = requireNotNull(part.sequence.shots.singleOrNull())
 
     init {

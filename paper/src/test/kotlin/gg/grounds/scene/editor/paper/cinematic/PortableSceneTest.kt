@@ -40,6 +40,31 @@ class PortableSceneTest {
         edit(command.split(" ")) { error("Unexpected capture") }
 
     @Test
+    fun dialogueModeFollowsTheOpenChapterWithoutSubmittingChoices() {
+        market()
+        val route = WorldRoute(world)
+        assertTrue(route.dialogue.isEmpty())
+        route.run("open market")
+        assertEquals(listOf(.7, 2.1, 5.0, 7.0), route.dialogue.map { it.seconds })
+        assertEquals("guard", route.dialogue.last().speaker)
+        assertEquals(2, route.dialogue.last().choices.size)
+        for (locale in listOf(java.util.Locale.GERMAN, java.util.Locale.ENGLISH)) {
+            val text = Messages(locale)
+            for (line in route.dialogue) {
+                val kind = text["line" + line.mode.name]
+                assertTrue(text["lineAt", line.seconds, kind].contains(kind))
+            }
+            assertTrue(text["linePage", 1, 2].contains("1/2"))
+        }
+        assertFalse(route.unsaved)
+        assertTrue(readAction(listOf("dialogue", "0")))
+        assertFalse(readAction(listOf("applyCue")))
+        assertEquals("dialogue", StudioMode.DIALOGUE.shortcut(Tool.ADD)?.command)
+        assertEquals("cue", StudioMode.DIALOGUE.shortcut(Tool.SETTINGS)?.command)
+        route.close()
+    }
+
+    @Test
     fun editCameraAndGuardWithoutChangingOtherTracks() {
         market()
         val store = SceneStore(scenes)
