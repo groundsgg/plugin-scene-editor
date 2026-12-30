@@ -9,7 +9,7 @@ import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
 
 /** Only remove passes installed by this preview, preserving other plugins' effects. */
-private class Passes(player: Player) {
+internal class Passes(player: Player) {
     private val method = Player::class.java.getMethod("postEffects")
     private val effects = method.invoke(player)
     private val values = method.returnType.getMethod("values")

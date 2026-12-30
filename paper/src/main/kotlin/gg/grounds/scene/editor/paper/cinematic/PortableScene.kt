@@ -3,10 +3,12 @@ package gg.grounds.scene.editor.paper.cinematic
 import gg.grounds.cinematic.asset.SceneDocument
 import gg.grounds.cinematic.asset.SceneResult
 import gg.grounds.cinematic.asset.SceneStore
+import gg.grounds.cinematic.dialogue.*
 import gg.grounds.cinematic.scene.CameraDraft
 import gg.grounds.cinematic.scene.CameraNode
 import gg.grounds.cinematic.scene.Cue
 import gg.grounds.cinematic.story.StoryChapter
+import gg.grounds.cinematic.story.StoryLink
 import gg.grounds.cinematic.validation.SceneError
 import java.io.IOException
 
@@ -36,7 +38,11 @@ internal class PortableScene(private val source: SceneDocument, private val chap
             part.sequence.stage,
         )
 
-    fun save(store: SceneStore, draft: CameraDraft): PortableScene {
+    fun save(
+        store: SceneStore,
+        draft: CameraDraft,
+        validate: (SceneDocument) -> Unit = {},
+    ): PortableScene {
         val edited =
             StoryChapter(
                 draft.cinematic(shot.path),
@@ -58,6 +64,7 @@ internal class PortableScene(private val source: SceneDocument, private val chap
                 source.graph.maxTransitions,
                 source.template,
             )
+        validate(document)
         if (store.load(id).document?.toJson() != source.toJson()) throw WorldRoute.Conflict()
         return PortableScene(store.save(id, document.toJson()).checked(), chapter)
     }
@@ -66,11 +73,55 @@ internal class PortableScene(private val source: SceneDocument, private val chap
         fun open(store: SceneStore, id: String, chapter: String) =
             PortableScene(store.load(id).checked(), chapter)
 
-        fun export(store: SceneStore, id: String, draft: CameraDraft) {
+        fun export(
+            store: SceneStore,
+            id: String,
+            draft: CameraDraft,
+            validate: (SceneDocument) -> Unit = {},
+        ) {
             val document =
                 SceneDocument(id, mapOf(id to requireNotNull(draft.path)), draft.cinematic(id))
+            validate(document)
             if (store.load(id).problem?.code != SceneError.NOT_FOUND) throw WorldRoute.Conflict()
             store.save(id, document.toJson()).checked()
+        }
+
+        /**
+         * Freeze each selected draft into the export so later route edits cannot move an ending.
+         */
+        fun compose(
+            id: String,
+            entry: CameraDraft,
+            seconds: Double,
+            dialogue: String,
+            speaker: String?,
+            links: Map<String, String>,
+            load: (String) -> CameraDraft,
+        ): SceneDocument {
+            val chapters = links.values.distinct().associateWith(load)
+            require(id !in chapters)
+            val interactive = links.isNotEmpty()
+            val line =
+                DialogueLine(
+                    seconds,
+                    null,
+                    if (interactive) DialogueMode.INTERACTIVE else DialogueMode.NARRATOR,
+                    if (interactive) 60.0
+                    else minOf(5.0, requireNotNull(entry.flight).duration - seconds),
+                    speaker,
+                    reference = DialogueReference(dialogue, links.keys.toList()),
+                )
+            return SceneDocument(
+                id,
+                chapters.mapValues { requireNotNull(it.value.path) } +
+                    (id to requireNotNull(entry.path)),
+                StoryChapter(
+                    entry.cinematic(id),
+                    listOf(line),
+                    branches = links.mapValues { StoryLink(it.value) },
+                ),
+                chapters.mapValues { (name, draft) -> StoryChapter(draft.cinematic(name)) },
+            )
         }
 
         private fun SceneResult.checked(): SceneDocument {
